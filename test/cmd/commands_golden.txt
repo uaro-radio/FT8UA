@@ -23,6 +23,8 @@ s stop → {"ok":true,"msg":"Передачу зупинено"}
 s rx → {"ok":true,"msg":"RX"}
 s rx → {"ok":true,"msg":"RX"}
 s call&k=nosuch → {"ok":false,"msg":"повідомлення вже немає в списку"}
+s callwait&call=x → {"ok":false,"msg":"Помилка: позивний"}
+s callwait&call=UT0TST → {"ok":true,"msg":"Зараз не чути — виклик почнеться, коли станція з'явиться"}
 s auto → {"ok":true,"msg":"Автопілот увімкнено"}
 s auto → {"ok":true,"msg":"Автопілот вимкнено"}
 s auto&v=1 → {"ok":true,"msg":"Автопілот увімкнено"}
@@ -100,4 +102,4 @@ s → {"ok":false,"msg":"Ще не реалізовано у 2.0: "}
 r tx → {"ok":false,"msg":"Спершу підтвердіть частоту трансивера — «Встановлено»"}
 n cq → {"ok":true,"msg":"CQ готовий — натисніть TX, щоб передавати"}
 r stop → {"ok":true,"msg":"Передачу зупинено"}
-права: передача через сайт [auto, call, cq, fn, ptttest, slot, tune, tx, txhz]; ніколи через сайт [crash, devhide, logclear, remotelogout, upddl, updinstall]; лише на пристрої [crash, upddl, updinstall]; журнал причин [auto, band, call, cq, ptttest, slot, stop, tune, tx, txhz]; узгоджено з сайтом: true
+права: передача через сайт [auto, call, callwait, cq, fn, ptttest, slot, tune, tx, txhz]; ніколи через сайт [crash, devhide, logclear, logreveal, olog, ologimp, ologno, remotelogout, upddl, updinstall]; лише на пристрої [crash, upddl, updinstall]; журнал причин [auto, band, call, callwait, cq, ptttest, slot, stop, tune, tx, txhz]; узгоджено з сайтом: true

@@ -30,7 +30,31 @@ public final class DeskMain {
     volatile boolean running = true;
 
     static String[] ARGS = new String[0];
-    public static void main(String[] a) throws Exception { ARGS = a; safeTmp(); new DeskMain().run(a); }
+    public static void main(String[] a) throws Exception {
+        ARGS = a;
+        if (!WinLook.WIN && !WinLook.MAC && System.getProperty("java.awt.headless") == null) System.setProperty("java.awt.headless", "true"); // 0.1.8 (№57): Linux — AWT не потрібен (вікно GTK, трей свій), без з'єднання з X11 на Wayland
+        DeskMain m = new DeskMain();
+        try { safeTmp(); m.run(a); }
+        catch (Throwable e) { startupLog(dataDir(argData(a)), e); throw e; }
+    }
+
+    /** 2.12 (Н-лог): програма впала до/під час запуску вікна — стек і час у startup.log теки даних (до 64 КБ, перезапис); Report.zip додає його у звіт. */
+    static void startupLog(File dir, Throwable e) {
+        try {
+            dir.mkdirs();
+            java.io.StringWriter w = new java.io.StringWriter();
+            w.write(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z").format(new java.util.Date()) + "  " + System.getProperty("os.name") + " " + System.getProperty("os.version") + "  java " + System.getProperty("java.version") + "\n");
+            e.printStackTrace(new java.io.PrintWriter(w, true));
+            byte[] b = w.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (b.length > 64 * 1024) b = java.util.Arrays.copyOf(b, 64 * 1024);
+            java.nio.file.Files.write(new File(dir, "startup.log").toPath(), b);
+        } catch (Throwable ignored) { } // запис журналу не має заступити справжню помилку
+    }
+
+    static String argData(String[] a) {
+        for (int i = 0; i + 1 < a.length; i++) if ("--data".equals(a[i])) return a[i + 1];
+        return null;
+    }
 
     /** Тема системи: "1" — світла («Поле»), "0" — темна; null — не вдалося визначити (лишається типова). */
     static String systemTheme() {
@@ -250,7 +274,18 @@ public final class DeskMain {
         // 27.11 (черга 0.1.7): після автооновлення нова копія стартує, поки стара ще тримає порт (BindException) — чекаємо до 20 с
         for (int i = 0; ; i++) {
             try { server.start(!app.lanOn()); break; }
-            catch (java.net.BindException e) { if (i >= 40 || !opt.containsKey("replace-jar")) throw e; Thread.sleep(500); }
+            catch (java.net.BindException e) {
+                // 0.1.8 (№39, логи 28.12): звичайний запуск, а порт ще тримає попередня копія чи інша програма — чекаємо 10 с, далі вільний порт, а не падіння
+                if (i < (opt.containsKey("replace-jar") ? 40 : 20)) { Thread.sleep(500); continue; }
+                if (opt.containsKey("http")) throw e; // порт задано явно — не підміняємо
+                System.out.println("Порт " + http + " зайнятий — беру вільний");
+                Report.ev("Запуск: порт " + http + " зайнятий — вільний порт");
+                File sp = server.spoolDir;
+                server = new LocalServer(0, app);
+                server.spoolDir = sp;
+                server.start(!app.lanOn());
+                break;
+            }
         }
         app.localPort = server.port();
         System.out.println("FT8UA 2.0: http://127.0.0.1:" + server.port() + "/  дані: " + dir);
@@ -344,6 +379,14 @@ public final class DeskMain {
         public String save(String name, byte[] data) {
             try { File f = filesFile(name); f.getParentFile().mkdirs(); java.nio.file.Files.write(f.toPath(), data); return f.getAbsolutePath(); } catch (Throwable e) { return null; }
         }
+        /** П22: «Журнал» → «Відкрити теку»: Windows / macOS — файл виділено в провіднику / Finder, Linux — тека (xdg-open). */
+        public String reveal(String name) {
+            File f = filesFile(name);
+            if (!f.exists()) return "Автокопії ще немає — з'явиться після першого QSO";
+            if (WinLook.WIN || WinLook.MAC) { WinLook.reveal(f); return ""; }
+            return WinLook.openUrl(f.getParentFile().getAbsolutePath()) ? "" : "Не вдалося відкрити теку: " + f.getParent();
+        }
+        public boolean canReveal() { return true; }
         public Boolean rigConnected() { return cat != null && !serial.isLost(); }
         public Boolean backgroundAllowed() { return null; }
         public String share(String name, byte[] data) { return shareReport(dataRoot, name, data); }
@@ -432,6 +475,7 @@ public final class DeskMain {
         int br = Rigs.bridgeSet(port); // 0.1.7: OmniRig / rigctld — свій набір, передача командою (RTS/DTR налаштовано в мості)
         if (br >= 0 && mode != Cat.PTT_VOX) mode = Cat.PTT_CAT;
         Cat c = new Cat(br >= 0 ? br : rig == null ? Cat.ICOM : rig.set, app.rigCiv(rig), mode, serial);
+        c.keepMode = "1".equals(app.setting("desk.keepmode", "0")); // 0.1.8 (№40)
         if (serial.open(port, app.rigBaud(rig), c)) {
             c.ptt(false); // після обриву: спершу зняти передачу
             if ("1".equals(app.setting("desk.rts", "0")) && Rigs.rtsHandshake(rig) && mode != Cat.PTT_RTS) serial.setRts(true); // 22.11: Yaesu з CAT RTS — інакше мовчить

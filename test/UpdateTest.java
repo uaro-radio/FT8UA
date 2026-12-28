@@ -92,9 +92,12 @@ public class UpdateTest {
         check("ретранслятор: файл не з опису — 404", code(port, "GET", "/update/files/built.apk") == 404 && code(port, "GET", "/update/files/latest.txt") == 404);
         check("ретранслятор: лише читання (POST — 405)", code(port, "POST", "/update/latest.txt") == 405);
 
-        m = u.check();
+        u.autoCheck(); // 30.11: автоперевірка під час запуску — сповіщає сама
+        m = u.msg;
         check("нова версія знайдена (" + m + ")", "avail".equals(u.state) && u.info != null && u.info.version.equals("2.0.0-test99") && u.info.notes.contains("автооновлення"));
         check("сповіщення про нову версію", app.noteText != null && app.noteText.contains("2.0.0-test99"));
+        app.noteText = null; u.autoCheck();
+        check("автоперевірка: про ту саму версію — раз за запуск", app.noteText == null);
         check("встановити до завантаження — відмова", u.install().startsWith("!") && pf.calls == 0);
         check("через сайт завантажити не можна", cmd(app, "upddl", true, "s1").contains("\"ok\":false"));
         check("з іншого комп'ютера в мережі — теж ні", cmd(app, "upddl", false, "192.168.1.5").contains("\"ok\":false"));

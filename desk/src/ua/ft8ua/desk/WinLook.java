@@ -48,12 +48,23 @@ final class WinLook {
 
     /** До створення вікна: власний AppUserModelID процесу. */
     static void appId() {
+        if (!WIN && !MAC) { linuxName(); return; }
         if (!WIN) return;
         try (Arena a = Arena.ofConfined()) {
             MethodHandle f = fn("shell32", "SetCurrentProcessExplicitAppUserModelID", FunctionDescriptor.of(ValueLayout.JAVA_INT, ValueLayout.ADDRESS));
             int hr = (int) f.invokeExact(wstr(a, AUMID));
             if (hr != 0) System.out.println("AppUserModelID: 0x" + Integer.toHexString(hr));
         } catch (Throwable e) { System.out.println("AppUserModelID: " + e); }
+    }
+
+    /** 0.1.8 (№37/57, тестер): Linux — ім'я програми для GTK до створення вікна: на Wayland app_id «ft8ua» = ярлик ft8ua.desktop (значок FT8UA, а не стандартний). */
+    @SuppressWarnings("restricted") // Panama: g_set_prgname з libglib
+    static void linuxName() {
+        try (Arena a = Arena.ofConfined()) {
+            SymbolLookup g = SymbolLookup.libraryLookup("libglib-2.0.so.0", Arena.global());
+            MethodHandle f = L.downcallHandle(g.find("g_set_prgname").orElseThrow(), FunctionDescriptor.ofVoid(ValueLayout.ADDRESS));
+            f.invokeExact(a.allocateFrom("ft8ua"));
+        } catch (Throwable e) { System.out.println("g_set_prgname: " + e); }
     }
 
     /** Заголовок під тему інтерфейсу: dark — «Шек» (#121212), інакше «Поле» (#F2F2EE). Win10 — лише темний/світлий, без кольору. */

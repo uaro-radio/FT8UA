@@ -115,9 +115,9 @@ function bcol(b) {
   return BC[(b || '').toLowerCase().replace(/\s/g, '')] || '#BDBDBD';
 }
 function heardList() {
-  if (!MAP.heard || !MAP.hd) return [];
+  if (!MAP.heard || !MAP.hd || !MAP.hd.spots) return []; // 2.12 (№13): відповідь без spots ламала дотик до карти
   return MAP.hd.spots.filter(function (q) {
-    return !MAP.band || q.band == MAP.band;
+    return !MAP.band || String(q.band || '').toLowerCase() == MAP.band.toLowerCase(); // 0.1.8 (№50): «20M» = «20m»
   });
 }
 MAP.sat = false;
@@ -297,6 +297,10 @@ function P(lon, lat) {
   var p = P0(lon, lat);
   return [p[0] * MAP.s + MAP.x, p[1] * MAP.s + MAP.y];
 }
+function mapDate(d) {
+  d = d || '';
+  return /^\d{8}$/.test(d) ? d.substr(0, 4) + '-' + d.substr(4, 2) + '-' + d.substr(6, 2) : d; // №20: 20261112 → 2026-11-12
+}
 function ago(q) {
   if (!q.ts) return '';
   var m = Math.max(0, Math.floor((Date.now() + clockOff - q.ts) / 60000));
@@ -401,12 +405,25 @@ function drawMap() {
       var gg = (q.grid || '').toUpperCase();
       if (gg.length < 4 || seen[gg.substr(0, 4)]) return;
       seen[gg.substr(0, 4)] = 1;
-      var lo = (gg.charCodeAt(0) - 65) * 20 - 180 + +gg[2] * 2,
-        la = (gg.charCodeAt(1) - 65) * 10 - 90 + +gg[3];
-      var a = P0(lo, la + 1);
-      x.fillRect(a[0], a[1], 2 * PJ.s, PY(la) - a[1]);
+      var g = gridLL(gg),
+        a = P0(g[0], g[1] + 1);
+      x.fillRect(a[0], a[1], 2 * PJ.s, PY(g[1]) - a[1]);
     });
     x.globalAlpha = 1;
+    if ((2 * PJ.s) / k1 >= 30) {
+      // 2.12 (№13): підпис квадрата на плитці, коли плитка ≥ 30 px
+      x.font = 'bold ' + 11 * k1 + 'px Roboto,Arial';
+      x.lineJoin = 'round';
+      Object.keys(seen).forEach(function (gg) {
+        var g = gridLL(gg),
+          a = P0(g[0], g[1] + 1);
+        x.strokeStyle = 'rgba(255,255,255,.85)';
+        x.lineWidth = 3 * k1;
+        x.strokeText(gg, a[0] + 3 * k1, a[1] + 12 * k1);
+        x.fillStyle = '#1E1E1E';
+        x.fillText(gg, a[0] + 3 * k1, a[1] + 12 * k1);
+      });
+    }
   }
   if (!MAP.data) {
     x.setTransform(1, 0, 0, 1, 0, 0);
@@ -545,6 +562,41 @@ function drawMap() {
   x.fill();
   x.setTransform(1, 0, 0, 1, 0, 0);
 }
+/* південно-західний кут квадрата «JN86» — [довгота, широта] */
+function gridLL(gg) {
+  return [(gg.charCodeAt(0) - 65) * 20 - 180 + +gg[2] * 2, (gg.charCodeAt(1) - 65) * 10 - 90 + +gg[3]];
+}
+/* 2.12 (№13): дотик до плитки без точки — який квадрат і з ким QSO в ньому */
+function gridTip(mx, my) {
+  var hit = null,
+    qs = [];
+  MAP.data.q.forEach(function (q) {
+    var gg = (q.grid || '').toUpperCase().substr(0, 4);
+    if (gg.length < 4 || (hit && gg != hit)) return;
+    if (!hit) {
+      var g = gridLL(gg),
+        a = P(g[0], g[1] + 1),
+        b = P(g[0], g[1]),
+        w = 2 * PJ.s * MAP.s;
+      if (mx < a[0] || mx > a[0] + w || my < a[1] || my > b[1]) return;
+      hit = gg;
+    }
+    qs.push(q);
+  });
+  if (!hit) return '';
+  var cs = {},
+    bs = {};
+  qs.forEach(function (q) {
+    cs[q.call] = 1;
+    if (q.band) bs[q.band.replace('m', ' ' + T('м'))] = 1;
+  });
+  var cl = Object.keys(cs);
+  return (
+    '<b>' + h(hit) + '</b> · ' + qs.length + ' QSO<br>' +
+    h(cl.slice(0, 6).join(', ') + (cl.length > 6 ? ' …' : '')) +
+    '<br>' + h(Object.keys(bs).join(', '))
+  );
+}
 function drawCNames(x, W, H, k1) {
   var en = !!(S && S.en);
   x.font = 11 * k1 + 'px Roboto,Arial';
@@ -656,11 +708,12 @@ function tipAt(e) {
     }
   });
   var lim = 16 * k;
-  if (!best || bd > lim * lim) {
+  var html = !best || bd > lim * lim ? gridTip(mx, my) : '';
+  if (!html && (!best || bd > lim * lim)) {
     t.style.display = 'none';
     return;
   }
-  var html =
+  if (!html) html =
     best.snr !== undefined
       ? '<b style="color:' +
         bcolD(best.band) +
@@ -693,19 +746,23 @@ function tipAt(e) {
         (best.rcvd ? ' · ' + h(best.rcvd) + ' dB' : '') +
         (best.km > 0 ? ' · ' + +best.km + ' ' + T('км') : '') +
         '<br>' +
-        h(best.date || '') +
+        h(mapDate(best.date)) +
         ' ' +
         h((best.time || '').substr(0, 2)) +
         ':' +
         h((best.time || '').substr(2, 2)) +
         ' UTC' +
         (qts(best) ? ' · ' + ago({ ts: qts(best) }) + ' ' + T('тому') : '');
+  if (best && bd <= lim * lim && /^[A-Z0-9/]{3,}$/i.test(best.call || '') && best.call != S.my)
+    html += '<button class="mcall" data-call="' + h(best.call) + '" onclick="mapCallAsk(this.dataset.call)">' + h(T('Викликати')) + '</button>'; // П30 (тестер 2.12)
   t.innerHTML = html;
   t.style.display = 'block';
   var px = e.clientX - r.left + 14,
     py = e.clientY - r.top + 14;
   if (px + t.offsetWidth > r.width) px = e.clientX - r.left - t.offsetWidth - 14;
   if (py + t.offsetHeight > r.height) py = e.clientY - r.top - t.offsetHeight - 14;
+  px = Math.max(4, Math.min(px, r.width - t.offsetWidth - 4)); // П30: кнопка «Викликати» — завжди в межах карти (вузький екран)
+  py = Math.max(4, Math.min(py, r.height - t.offsetHeight - 4));
   t.style.left = px + 'px';
   t.style.top = py + 'px';
 }
@@ -874,7 +931,12 @@ function landLoad() {
     })
     .catch(function () {});
 }
-var PN = { '24h': 'За добу', '7d': '7 днів', '30d': '30 днів', 'y': 'Цей рік', '': 'Весь час' };
+function perName(v) { // П14 (тестер 30.11): назва на кнопці — з PERIODS (раніше 10 хв…12 год, «з запуску», «після очищення» показувались як «За добу»)
+  var s = { run: 'З запуску', clr: 'Після очищення' };
+  if (s[v]) return s[v];
+  for (var i = 0; i < PERIODS.length; i++) if (PERIODS[i][0] == v) return PERIODS[i][1];
+  return 'За добу';
+}
 function openPer() {
   $('chH').textContent = 'Період';
   var o = PERIODS;
@@ -897,8 +959,20 @@ function openPer() {
   $('dCh').classList.add('on');
 }
 function openBandsMap() {
-  var b = (MAP.data && MAP.data.bands) || [],
-    o = [['', 'Усі діапазони']].concat(
+  var b = ((MAP.data && MAP.data.bands) || []).slice();
+  if (MAP.heard && MAP.hd && MAP.hd.spots) // 0.1.8 (№50): з «Мене чули» — і діапазони спотів PSK, де QSO ще не було
+    MAP.hd.spots.forEach(function (q) {
+      var x = String(q.band || '').toLowerCase();
+      if (x && b.indexOf(x) < 0) b.push(x);
+    });
+  b.sort(function (x, y) {
+    var w = function (v) {
+      var m = /^([0-9.]+)(cm|mm|m)$/.exec(v);
+      return m ? +m[1] / (m[2] == 'cm' ? 100 : m[2] == 'mm' ? 1000 : 1) : -1;
+    };
+    return w(y) - w(x);
+  });
+  var o = [['', 'Усі діапазони']].concat(
       b.map(function (x) {
         return [x, x.replace('m', ' м')];
       })
@@ -924,10 +998,10 @@ function loadMapData() {
     $('mapf').innerHTML =
       '<button class="' +
       (MAP.heard ? 'on' : 'off') +
-      '" onclick="toggleHeard()">Мене чули (PSK)</button><button onclick="openBandsMap()">' +
+      '" title="' + h(T('Станції, які приймали ваш сигнал, за даними PSK Reporter')) + '" onclick="toggleHeard()">Мене чули (PSK)</button><button onclick="openBandsMap()">' +
       (MAP.band ? '<span style="color:' + bcolD(MAP.band) + '">●</span> ' + h(MAP.band.replace('m', ' м')) : 'Усі діапазони') +
       '</button><button onclick="openPer()">' +
-      h(PN[MAP.day] || 'За добу') +
+      h(T(perName(MAP.day))) +
       '  <span style="font-size:calc(11px*var(--fz))">▾</span></button>';
     var sq = {},
       ct = {},
@@ -949,17 +1023,17 @@ function loadMapData() {
     $('maps').innerHTML =
       '<span><i class="lgl"></i><b>' +
       d.q.length +
-      '</b>QSO — лінії</span>' +
+      '</b>QSO — лінії</span><span><b>' +
+      Object.keys(sq).length +
+      '</b>квадратів</span>' + // 2.12 (№14): лічильник квадратів і з «Мене чули»
       (MAP.heard
-        ? '<span><i class="lgd"></i>мене чули (PSK): <b>' +
+        ? '<span><i class="lgd"></i>станції, що чули мене (PSK Reporter): <b>' +
           Object.keys(rx).length +
           '</b>FT8 · <b>' +
           Object.keys(rx4).length +
           '</b>FT4</span>' +
           (hf > 0 ? '<span>найдалі мене чули: <b>' + hf.toLocaleString('uk-UA') + '</b>км</span>' : '')
         : '<span><b>' +
-          Object.keys(sq).length +
-          '</b>квадратів</span><span><b>' +
           Object.keys(ct).length +
           '</b>країн</span>' +
           (far > 0 ? '<span>найдальше: <b>' + far.toLocaleString('uk-UA') + '</b>км</span>' : ''));
@@ -1027,4 +1101,23 @@ function bindTouch() {
     }
     if (e.touches.length == 1) t0 = pt(e, 0);
   });
+}
+
+/* П30 (тестер 2.12, рішення автора — з підтвердженням): виклик станції з підказки карти. Ядро: callwait —
+   чути зараз → та сама дія, що дотик до рядка в «Ефірі» (call); не чути → чекає станцію до 10 хв. */
+function mapCallAsk(c) {
+  $('mtip').style.display = 'none';
+  $('mclT').textContent = T('Викликати') + ' ' + c + '?';
+  $('mclGo').onclick = function () {
+    close_();
+    api('api/cmd?c=callwait&call=' + encodeURIComponent(c), function (r) {
+      if (r && r.msg) toast(r.msg);
+      if (r && r.ok) {
+        var a = document.querySelector('.nav a[data-s="call"]');
+        if (a) a.click();
+      }
+      poll();
+    });
+  };
+  $('dMcl').classList.add('on');
 }

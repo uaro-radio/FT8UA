@@ -19,7 +19,7 @@ public class CatTest {
         }
         int bad = 0, n = 0;
         long[] freqs = {14074000, 7074000, 3573000, 144174000, 50313000, 1840000, 28074000};
-        int[] sets = {0, 22, 23, 1, 21, 2, 19, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 24, 25};
+        int[] sets = {0, 22, 23, 1, 21, 2, 19, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 15, 16, 17, 18, 24, 25, 26, 27};
         for (int set : sets) for (String mode : new String[]{"CAT", "RTS"}) {
             Cat cat = new Cat(set, 0x94, mode.equals("CAT") ? Cat.PTT_CAT : Cat.PTT_RTS, new Cat.Link() {
                 public void write(byte[] b) { log.add("TX " + hex(b)); }
@@ -49,6 +49,11 @@ public class CatTest {
             boolean ok = tested.contains(r.set) || r.set == Cat.FLEX_NETWORK || r.set == Cat.XIEGU_6100_NET;
             if (r.name.toUpperCase().contains("FT8CN")) ok = false;
             if (!ok) { bad++; System.out.println("  ✗ модель " + r.name + " набір " + r.set); }
+        }
+        { // 0.1.8 (№40): «Не змінювати режим» — режим не надсилається зовсім
+            Cat k = new Cat(Cat.QMX, 0, Cat.PTT_CAT, new Cat.Link() { public void write(byte[] b) { log.add("TX " + hex(b)); } public void setRts(boolean on) { } public void setDtr(boolean on) { } });
+            k.keepMode = true; log.clear(); k.setUsbMode(); n++;
+            if (!log.isEmpty()) { bad++; System.out.println("  ✗ keepMode: режим надіслано " + log); }
         }
         ua.ft8ua.core.cat.Rigs.Rig x = ua.ft8ua.core.cat.Rigs.byName("ICOM IC-7300");
         n++; if (rigs != 91 || x == null || x.civ != 0x94 || x.baud != 115200) { bad++; System.out.println("  ✗ таблиця моделей: " + rigs); }

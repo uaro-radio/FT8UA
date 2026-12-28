@@ -94,6 +94,8 @@ async function check(b, w, h, tag) {
   await scan('QSL'); await p.evaluate(() => close_());
   await scan('Журнал');
   await p.evaluate(() => openCal()); await p.waitForTimeout(1200);
+  // 1.12: календар відкривається на поточному місяці; знімок даних старіший — перейти на місяць останнього QSO
+  await p.evaluate(() => { const k = Object.keys(CCNT).sort().pop(); if (k) { CM = [+k.substr(0, 4), +k.substr(4, 2) - 1]; calDraw(); } });
   const cal = await p.evaluate(() => document.querySelectorAll('#calG .dd.h').length);
   await p.evaluate(() => close_());
   ok(T('Журнал: календар позначає дні з QSO'), cal > 0, cal);

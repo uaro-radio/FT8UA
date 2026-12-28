@@ -25,7 +25,9 @@ public final class Cat {
             KENWOOD_TS2000 = 14, WOLF_DIGU = 15, WOLF_USB = 16, TRUSDX = 17, KENWOOD_TS570 = 18, YAESU_3_9_DIG = 19,
             XIEGU_6100_NET = 20, YAESU_847 = 21, ICOM_756 = 22, ICOM_OLD = 23,
             OMNIRIG = 24, // 0.1.7: OmniRig (Windows) — міст DeskOmni приймає текстові команди Kenwood (FA, TX1, RX, MD2) і перекладає в OmniRig
-            RIGCTLD = 25; // 0.1.7: Hamlib rigctld (TCP) — міст DeskRigctl, ті самі команди Kenwood
+            RIGCTLD = 25, // 0.1.7: Hamlib rigctld (TCP) — міст DeskRigctl, ті самі команди Kenwood
+            WOLF_TS2000 = 26, // 0.1.8 (№34): Wolf у профілі TS-2000 — «TX0;» вмикає мікрофон (0 Вт), для звуку з USB — «TX1;»
+            QMX = 27; // 0.1.8 (№40): QRP Labs QMX/QMX+ — режим DIGI «MD9;» (Hamlib), PTT «TX;»/«RX;»
 
     enum Family { CIV, Y5, YTXT, KTXT, GUOHE }
 
@@ -33,6 +35,8 @@ public final class Cat {
     final Family fam;
     public volatile int civ = 0x94; // огляд 27.11: пише потік читання порту (адреса з відповіді), читають потоки команд
     public int pttMode = PTT_CAT;
+    /** 0.1.8 (№40): «Не змінювати режим трансивера» — режим (USB/DATA) не надсилаємо зовсім. */
+    public volatile boolean keepMode;
     final Link link;
     long freq;
     /** Коли трансивер востаннє повідомив частоту (мс) — для «Тест CAT». */
@@ -123,6 +127,7 @@ public final class Cat {
 
     /** Режим для цифри: USB або DATA-USB (залежно від моделі, як у 1.0). */
     public void setUsbMode() {
+        if (keepMode) return;
         switch (set) {
             case ICOM_OLD: send(civ(0x06, 0x01)); break; // старі Icom: звичайний USB, режиму DATA немає
             case XIEGU_G90S: send(civ(0x06, 0x01, 0x01)); break;
@@ -134,6 +139,7 @@ public final class Cat {
             case GUOHE_Q900: send(guohe(0x05, 0x0A, 0x00, 0x00)); break;
             case FLEX_CABLE: send(a("ZZMD07;")); break;
             case KENWOOD_TK90: send(a("MD2\r")); break;
+            case QMX: send(a("MD9;")); break;
             default: send(a("MD2;"));
         }
     }
@@ -162,7 +168,7 @@ public final class Cat {
                     case FLEX_CABLE: send(a(on ? "ZZTX1;" : "ZZTX0;")); break;
                     case KENWOOD_TS2000: send(a(on ? "TX0;" : "RX;")); break;
                     case TRUSDX: send(a(on ? ";TX0;" : ";RX;")); break;
-                    case ELECRAFT: case KENWOOD_TS570: send(a(on ? "TX;" : "RX;")); break;
+                    case ELECRAFT: case KENWOOD_TS570: case QMX: send(a(on ? "TX;" : "RX;")); break;
                     default: send(a(on ? "TX1;" : "RX;"));
                 }
         }

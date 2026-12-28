@@ -301,6 +301,39 @@ public class Etap4Test {
         a.set("lang", "0");
         String ua = a.session.askText();
         check("Сесія: текст підтвердження англійською без кирилиці: " + en.replace("\n", " "), !en.isEmpty() && !en.matches("(?s).*[А-Яа-яЇїІіЄєҐґ].*") && ua.contains("Почнеться сесія"));
+        // П18 (2.12): пошук журналу — позивний, країна (укр./англ., з початку слова), квадрат
+        java.lang.reflect.Field cf = App.class.getDeclaredField("cty"); cf.setAccessible(true);
+        java.nio.file.Path ad = java.nio.file.Paths.get("assets");
+        cf.set(a, Cty.load(java.nio.file.Files.readAllBytes(ad.resolve("ua_cty.dat")), java.nio.file.Files.readAllBytes(ad.resolve("ua_cty_adif.txt")), java.nio.file.Files.readAllBytes(ad.resolve("ua_countries.txt"))));
+        a.db.exec("UPDATE qso SET grid = 'JO62QM' WHERE call = 'DL1BB'");
+        String sDe = LogApi.log(a, "Germ", "", "0", "", "", 0), sUk = LogApi.log(a, "німеч", "", "0", "", "", 0), sGr = LogApi.log(a, "jo62", "", "0", "", "", 0),
+                sK = LogApi.log(a, "K1A", "", "0", "", "", 0), sUa = LogApi.log(a, "UA", "", "0", "", "", 0);
+        check("П18: «Germ» і «німеч» — німецькі QSO, «jo62» — квадрат, «K1A» — позивні", sDe.contains("DL1BB") && !sDe.contains("K1AB") && sUk.contains("DL1BB") && sGr.contains("DL1BB") && !sGr.contains("K1AB")
+                && sK.contains("K1ABD") && !sK.contains("DL1BB") && !sUa.contains("DL1BB"));
+        java.io.ByteArrayOutputStream ex = new java.io.ByteArrayOutputStream();
+        LogApi.adi(a, new ua.ft8ua.core.web.Http.Request("GET", "/api/log.adi?f=1&q=Germ"), ex);
+        String exS = ex.toString("UTF-8"), exB; ex.reset();
+        LogApi.adi(a, new ua.ft8ua.core.web.Http.Request("GET", "/api/log.adi?f=1&q=K1&b=20m"), ex); exB = ex.toString("UTF-8");
+        check("П16: «Зберегти показане» — у файлі лише відфільтровані QSO", LogGuard.eors(exS.getBytes("UTF-8")) == 1 && exS.contains("DL1BB") && LogGuard.eors(exB.getBytes("UTF-8")) == 2 && !exB.contains("DL1BB"));
+        // П19 (2.12): копія перед очищенням — латинська назва файлу; текст без «у телефоні» (ПК теж)
+        String ask = cmd(a, "logclear");
+        cmd(a, "logclear&go=1");
+        String saved = pf.files.keySet().stream().filter(k -> k.startsWith("ft8ua_log_before_clear_")).findFirst().orElse("");
+        check("П19: «Очистити журнал» — копія з латинською назвою (" + saved + "), без «у телефоні»", saved.matches("[A-Za-z0-9_.]+\\.adi") && ask.contains("before_clear") && !ask.contains("телефон"));
+        // №36 (0.1.8): «Дописувати нові QSO» — нові в кінець файлу; файл перейменували — новий лише з новими
+        String an = a.logGuard.adiName();
+        pf.files.remove(an); a.set("adi_append", "1"); a.logGuard.appendFrom();
+        addQso(a, "SP1AA", 1); a.logGuard.backupSoon();
+        for (int i = 0; i < 90 && pf.files.get(an) == null; i++) Thread.sleep(100);
+        addQso(a, "SP1BB", 1); a.logGuard.backupSoon();
+        for (int i = 0; i < 90 && (pf.files.get(an) == null || LogGuard.eors(pf.files.get(an)) < 2); i++) Thread.sleep(100);
+        String ap = pf.files.get(an) == null ? "" : new String(pf.files.get(an), "UTF-8");
+        check("№36: дописано 2 QSO, заголовок один", LogGuard.eors(ap.getBytes("UTF-8")) == 2 && ap.contains("SP1AA") && ap.contains("SP1BB") && ap.split("<EOH>", -1).length == 2);
+        pf.files.remove(an);
+        addQso(a, "SP1CC", 1); a.logGuard.backupSoon();
+        for (int i = 0; i < 90 && pf.files.get(an) == null; i++) Thread.sleep(100);
+        String ap2 = pf.files.get(an) == null ? "" : new String(pf.files.get(an), "UTF-8");
+        check("№36: файл перейменовано — новий лише з новим QSO", LogGuard.eors(ap2.getBytes("UTF-8")) == 1 && ap2.contains("SP1CC") && ap2.contains("<EOH>"));
         a.close();
     }
 

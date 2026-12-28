@@ -21,6 +21,7 @@ public class CatGuardTest {
     static final List<String> sent = Collections.synchronizedList(new ArrayList<String>());
     static final List<String> alerts = new ArrayList<String>();
     static Cat cat;
+    static volatile boolean needRts = false; // 1.12: трансивер з «CAT RTS» — відповідає лише з desk.rts=1
     static volatile int replyBaud = 0; // >0 — трансивер відповідає на запит частоти лише на цій швидкості
 
     static final class Plat implements App.Platform, App.Devices, Lamp.Health, App.Alerts {
@@ -51,7 +52,7 @@ public class CatGuardTest {
         cat = new Cat(Cat.ICOM, 0x94, Cat.PTT_CAT, new Cat.Link() {
             public void write(byte[] b) {
                 StringBuilder s = new StringBuilder(); for (byte x : b) s.append(String.format("%02X", x & 0xFF)); sent.add(s.toString());
-                if (replyBaud > 0 && app != null && b.length == 6 && (b[4] & 0xFF) == 0x03 && app.rigBaud(ua.ft8ua.core.cat.Rigs.byName(app.setting("desk.rig", ""))) == replyBaud)
+                if (replyBaud > 0 && app != null && b.length == 6 && (b[4] & 0xFF) == 0x03 && app.rigBaud(ua.ft8ua.core.cat.Rigs.byName(app.setting("desk.rig", ""))) == replyBaud && (!needRts || "1".equals(app.setting("desk.rts", "0"))))
                     cat.onData(new byte[]{(byte) 0xFE, (byte) 0xFE, (byte) 0xE0, (byte) cat.civ, 0x03, 0x00, 0x40, 0x07, 0x07, 0x00, (byte) 0xFD});
             }
             public void setRts(boolean on) { }
@@ -171,12 +172,28 @@ public class CatGuardTest {
         check("Тест CAT: поки триває інший перебір — «уже триває», швидкість не чіпає", ct.contains("уже триває") && app.setting("desk.baud", "").isEmpty());
         app.qso.setActivated(true); replyBaud = 19200; ct = get("/api/cmd?c=cattest"); app.qso.setActivated(false);
         check("Тест CAT: TX увімкнено — швидкості не перебирає", !ct.contains("19200") && app.setting("desk.baud", "").isEmpty());
+        // 1.12 (US5VAC, FT-991A: у MSHV працює, у FT8UA «не відповів»): меню CAT RTS — «Тест CAT» сам пробує «Тримати RTS»
+        String ptWas = app.setting("desk.ptt", "");
+        app.set("desk.ptt", "CAT"); app.set("desk.rig", "YAESU FT-891 / FT-991 / FT-991A (USB)"); app.set("desk.baud", "38400"); app.set("desk.rts", "0");
+        needRts = true; replyBaud = 38400;
+        try { Thread.sleep(400); } catch (InterruptedException e) { }
+        cat.freqAt = 0; ct = get("/api/cmd?c=cattest");
+        check("Тест CAT: Yaesu мовчить без RTS — увімкнено «Тримати RTS», швидкість та сама", ct.contains("Тримати RTS") && "1".equals(app.setting("desk.rts", "")) && "38400".equals(app.setting("desk.baud", "")));
+        app.set("desk.rts", "0"); replyBaud = 4800;
+        try { Thread.sleep(400); } catch (InterruptedException e) { }
+        cat.freqAt = 0; ct = get("/api/cmd?c=cattest");
+        check("Тест CAT: Yaesu — і RTS, і швидкість 4800 знайдено", ct.contains("Тримати RTS") && ct.contains("4800") && "1".equals(app.setting("desk.rts", "")) && "4800".equals(app.setting("desk.baud", "")));
+        app.set("desk.rts", "0"); app.set("desk.baud", "38400"); replyBaud = 1;
+        try { Thread.sleep(400); } catch (InterruptedException e) { }
+        cat.freqAt = 0; ct = get("/api/cmd?c=cattest");
+        check("Тест CAT: Yaesu не відповів ніяк — RTS і швидкість як були, порада про інші програми", ct.contains("Тримати RTS") && ct.contains("логер") && "0".equals(app.setting("desk.rts", "")) && "38400".equals(app.setting("desk.baud", "")));
+        needRts = false; app.set("desk.rig", "ICOM IC-7300"); app.set("desk.baud", ""); app.set("desk.ptt", ptWas); app.set("desk.rts", "0");
         replyBaud = 0;
         // 27.11 (UR5WAI): адреса CI-V з частоти, яку шле трансивер
         alerts.clear(); cat.civ = 0xB6; app.set("desk.civ", "B6");
         for (int i = 0; i < 2; i++) cat.onData(new byte[]{(byte) 0xFE, (byte) 0xFE, 0x00, (byte) 0x94, 0x00, 0x00, 0x40, 0x07, 0x07, 0x00, (byte) 0xFD});
         app.guards.catProbe();
-        check("CI-V: трансивер шле з 94 — адресу змінено й сказано", cat.civ == 0x94 && "94".equals(app.setting("desk.civ", "")) && alerts.stream().anyMatch(x -> x.contains("адреси 94")));
+        check("CI-V: трансивер шле з 94 — адресу змінено й сказано", cat.civ == 0x94 && "94".equals(app.setting("desk.civ", "")) && alerts.stream().anyMatch(x -> x.contains("іншої адреси") && x.contains("стало: 94")));
         app.set("desk.civ", ""); app.set("desk.rig", "");
         // 23.11 (автор): автовимкнення, коли нікого не чути й ніхто не користується
         app.qso.setActivated(false); app.qso.autopilot = false; alerts.clear(); quits = 0;
@@ -198,6 +215,34 @@ public class CatGuardTest {
         check("«Ніколи» — не вимикає", quits == 0);
         app.set("idle_off", "60"); app.qso.autopilot = true; app.guards.idleOff(); app.guards.idleFrom -= 600 * 60000L; app.guards.idleOff(); app.qso.autopilot = false;
         check("автопілот увімкнено — не вимикає", quits == 0);
+        // 1.12 (тестери): «OmniRig (Windows)» — у списку завжди; без OmniRig — пояснення, модель не змінено
+        String rig0 = app.setting("desk.rig", "");
+        check("OmniRig — у списку трансиверів, навіть не встановлений", get("/api/opts").contains("OmniRig (Windows)"));
+        app.deviceKind = "pc";
+        String om = get("/api/cmd?c=set&k=w.rig&v=" + java.net.URLEncoder.encode("OmniRig (Windows)", "UTF-8"));
+        check("ПК без OmniRig — «не знайдено», модель не змінено", om.contains("\"ok\":false") && om.contains("OmniRig не знайдено") && rig0.equals(app.setting("desk.rig", "")));
+        app.deviceKind = "phone";
+        om = get("/api/cmd?c=set&k=w.rig&v=" + java.net.URLEncoder.encode("OmniRig (Windows)", "UTF-8"));
+        check("телефон — «лише для Windows», порада rigctld", om.contains("лише для Windows") && om.contains("rigctld") && rig0.equals(app.setting("desk.rig", "")));
+        // 1.12 (тестер, №4): Опції → Трансивер — Порт видно й при VOX без моделі; порядок Керування → Трансивер → Порт → CI-V/Бод
+        app.set("desk.ptt", "VOX"); app.set("desk.rig", "");
+        String o = get("/api/opts");
+        check("VOX, модель «Немає»: Порт є, CI-V/Бод нема", o.contains("\"k\":\"w.port\"") && !o.contains("\"k\":\"w.civ\""));
+        // 2.12 (тестер, №12): VOX без моделі — порада «лишіть VOX», без Тривог КСХ/ALC і «Тест CAT/PTT»
+        check("VOX, модель «Немає»: порада й без Тривог/Тесту CAT", o.contains(AppOpts.VOX_TIP) && !o.contains("\"k\":\"p.swr_alarm\"") && !o.contains("\"ty\":\"rt\""));
+        app.set("desk.ptt", "CAT"); o = get("/api/opts");
+        check("CAT: Тривоги й Тест CAT є, поради нема", o.contains("\"k\":\"p.swr_alarm\"") && o.contains("\"ty\":\"rt\"") && !o.contains(AppOpts.VOX_TIP));
+        app.set("desk.ptt", "VOX");
+        app.set("desk.rig", "ICOM IC-705"); o = get("/api/opts");
+        int ip = o.indexOf("\"k\":\"w.ptt\""), ir = o.indexOf("\"k\":\"w.rig\""), io = o.indexOf("\"k\":\"w.port\""), ic = o.indexOf("\"k\":\"w.civ\"");
+        check("порядок: Керування → Трансивер → Порт → CI-V/Бод (" + ip + "," + ir + "," + io + "," + ic + ")", ip >= 0 && ip < ir && ir < io && io < ic);
+        app.set("desk.rig", rig0); app.set("desk.ptt", "CAT");
+        // 1.12 (№6): підказка «вкажіть позивний» у полі повідомлення — ознака hint від ядра, не за текстом (англійською теж)
+        String mc = app.qso.myCall; app.qso.myCall = "";
+        String st = get("/api/state");
+        check("без позивного: fn з hint:true і текстом підказки", st.contains("\"hint\":true") && st.contains(App.NEED_CALL));
+        app.qso.myCall = mc; st = get("/api/state");
+        check("з позивним: hint немає", !st.contains("\"hint\""));
         System.out.println(fails == 0 ? "СТОРОЖА CAT: УСІ " + n + " ПЕРЕВІРОК ЗЕЛЕНІ" : "СТОРОЖА CAT: ПРОВАЛЕНО " + fails + " з " + n);
         System.exit(fails == 0 ? 0 : 1);
     }

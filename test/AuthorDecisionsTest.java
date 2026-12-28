@@ -54,6 +54,20 @@ public class AuthorDecisionsTest {
         check("АВТО світиться без передачі — натискання запускає, а не гасить", app.qso.autopilot && app.qso.activated());
         cmd(app, "stop");
 
+        System.out.println("П30: виклик з карти (з підтвердженням на екрані)");
+        r = cmd(app, "callwait&call=UT0TST");
+        check("станції не чути — виклик чекає, передачі немає: " + r, "UT0TST".equals(app.qso.pendCall) && !app.qso.activated() && r.contains("не чути"));
+        app.onDecoded(app.cycle.now(), Arrays.asList(new Rx("CQ DL1ABC JO62", -12, 0.1f, 900, 0, 7074000, false)), true);
+        check("інша станція — далі чекаємо", "UT0TST".equals(app.qso.pendCall) && !app.qso.activated());
+        app.onDecoded(app.cycle.now(), Arrays.asList(new Rx("CQ UT0TST KN88", -10, 0.1f, 1200, 0, 7074000, false)), true);
+        check("станцію почули — кличемо її, TX увімкнено", "UT0TST".equals(app.qso.target()) && app.qso.activated() && app.qso.pendCall.isEmpty());
+        cmd(app, "stop");
+        r = cmd(app, "callwait&call=UT0TST");
+        check("станцію чути зараз — одразу виклик, як дотик до рядка: " + r, "UT0TST".equals(app.qso.target()) && app.qso.activated() && r.contains("Виклик UT0TST"));
+        cmd(app, "stop");
+        cmd(app, "callwait&call=SP9UPH"); cmd(app, "stop");
+        check("«Стоп» скасовує очікуваний виклик", app.qso.pendCall.isEmpty());
+
         System.out.println("Автокопія ADI — Завантаження/FT8UA/<позивний>/");
         check("ім'я: UT3UTX/ft8ua_log.adi", app.logGuard.adiName().equals("UT3UTX/ft8ua_log.adi"));
         app.qso.myCall = "UT3UTX/P";

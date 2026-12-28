@@ -89,7 +89,7 @@ final class Commands {
 
     /** Почати передачу без підтвердженої частоти (VOX) не можна: виклик, TX (вмикання), тон. */
     static boolean needVox(App app, Http.Request r, String c) {
-        boolean start = c.equals("call") || c.equals("tx") && !"0".equals(r.param("v", null)) && !app.qso.activated() || c.equals("tune") && !"0".equals(r.param("v", "1"))
+        boolean start = c.equals("call") || c.equals("callwait") || c.equals("tx") && !"0".equals(r.param("v", null)) && !app.qso.activated() || c.equals("tune") && !"0".equals(r.param("v", "1"))
                 || c.equals("auto") && !"0".equals(r.param("v", null)) && !(app.qso.autopilot && app.qso.activated()); // АВТО вмикає й передачу (14.11)
         return start && !app.lamp.voxOk();
     }
@@ -111,17 +111,32 @@ final class Commands {
             if (h == null) return App.ok(false, "повідомлення вже немає в списку");
             boolean own = app.qso.isMe(h.rx.from); // свій рядок: кореспондент — кому передавали (24.11)
             String peer = own ? h.rx.to : h.rx.from;
+            if (Rx.unknown(peer)) return App.ok(false, "Позивний не розібрано (<...>) — дочекайтеся повідомлення, де його видно повністю (CQ чи з локатором)"); // 0.1.8 (№42)
             if (app.block().blocked(peer)) return App.ok(false, "станцію відфільтровано");
             boolean busy = own && (h.rx.isCQ() || peer.length() < 3) && app.qso.running(); // 24.11: клік по своєму CQ посеред QSO його обривав
             if (busy) return App.ok(false, "Триває QSO. Щоб почати CQ — кнопка «CQ»");
             if (!app.qso.activated()) app.qso.setActivated(true);
+            app.qso.pendCall = ""; // П30: обрано іншу станцію — очікуваний виклик з карти скасовано
             app.qso.callStation(h.rx);
             if (own && (h.rx.isCQ() || peer.length() < 3)) return App.ok(true, "CQ");
             app.follow(peer); // 1.0: покликана станція — у «відстежувані»: її повідомлення видно у «Виклику»
             return App.ok(true, "Виклик " + peer);
         } }, "call");
+        put(new Cmd(LOG | TX) { String run(App app, Http.Request r, String c) { // П30 (2.12): виклик з карти
+            if (app.qso.txBlocked()) return App.ok(false, App.NEED_CALL);
+            String cs = r.param("call", "").trim().toUpperCase(Locale.ROOT);
+            if (cs.length() < 3 || !cs.matches("[A-Z0-9/]+") || app.qso.isMe(cs)) return App.ok(false, "Помилка: позивний");
+            if (app.block().blocked(cs)) return App.ok(false, "станцію відфільтровано");
+            App.Heard h = MapCall.lastFrom(app, cs, 2 * 60 * 1000L);
+            if (h != null) { r.params.put("k", h.key()); return TABLE.get("call").run(app, r, "call"); } // чути зараз — як дотик до її рядка в «Ефірі»
+            app.qso.pendCall = cs; app.qso.pendSince = app.cycle.now();
+            app.follow(cs); // її повідомлення — у «Виклику»
+            Report.ev("Виклик " + cs + " з карти: зараз не чути — чекаю");
+            return App.ok(true, "Зараз не чути — виклик почнеться, коли станція з'явиться");
+        } }, "callwait");
         put(new Cmd(LOG | TX) { String run(App app, Http.Request r, String c) {
             if (app.qso.txBlocked()) return App.ok(false, App.NEED_CALL);
+            app.qso.pendCall = ""; // П30
             if (!app.qso.haveTarget() && !"CQ".equals(app.qso.target())) app.qso.cq(app.cycle.seqNow()); else app.qso.toCq();
             return App.ok(true, app.qso.activated() ? "CQ" : "CQ готовий — натисніть TX, щоб передавати"); // А4: передача вимкнена — сказати, а не мовчати
         } }, "cq");
@@ -194,23 +209,42 @@ final class Commands {
         try { return baudTry(app, (App.Devices) app.pf, rig); } finally { app.guards.catScan = false; }
     }
 
+    /** Опції → Трансивер: «Не змінювати режим трансивера» (0.1.8, №40) і «Тримати RTS». */
+    static void rigModeItems(AppOpts.J j, App app, ua.ft8ua.core.cat.Rigs.Rig rg, String ptt) {
+        if (rg != null && !rg.network()) j.item("b", "w.keepmode", "Не змінювати режим трансивера", "Програма не перемикає режим (USB, DATA, DIGI) — лише частоту. Увімкніть, якщо режим на трансивері вже налаштовано, а програма його збиває").v("1".equals(app.setting("desk.keepmode", "0"))).end();
+        if (ua.ft8ua.core.cat.Rigs.rtsHandshake(rg) && !"RTS".equals(ptt)) j.item("b", "w.rts", "Тримати RTS", "Для трансиверів, які приймають CAT лише з піднятою лінією RTS (меню «CAT RTS»). Не вмикайте, якщо інтерфейс вмикає передачу лінією RTS: трансивер одразу стане на передачу").v("1".equals(app.setting("desk.rts", "0"))).end();
+    }
+
+    /** Порада, коли порт не відкрився: його тримає інша програма. */
+    static final String BUSY = "Якщо відкрита інша програма для трансивера (цифрові режими, логер, OmniRig) — закрийте її: порт може тримати лише одна програма";
+
+    /** Інші швидкості; 1.12 (тестер FT-991A, у MSHV працює): Yaesu/Kenwood з «CAT RTS» спершу пробуємо з піднятою RTS — на всіх швидкостях. */
     static String baudTry(App app, App.Devices dv, ua.ft8ua.core.cat.Rigs.Rig rig) {
-        String was = app.setting("desk.baud", "");
+        String was = app.setting("desk.baud", ""), wasRts = app.setting("desk.rts", "0");
         int cur = app.rigBaud(rig);
-        long end = System.currentTimeMillis() + 20000; // екран чекає 30 с
-        for (int b : BAUDS) {
-            if (b == cur) continue;
-            if (System.currentTimeMillis() > end) break;
-            app.set("desk.baud", String.valueOf(b));
-            try { dv.reopenRig(); } catch (Throwable e) { continue; }
-            ua.ft8ua.core.cat.Cat k = dv.cat();
-            if (k == null) continue;
-            long t0 = System.currentTimeMillis();
-            k.readFreq();
-            while (k.freqAt < t0 && System.currentTimeMillis() - t0 < 1200) try { Thread.sleep(100); } catch (InterruptedException e) { break; }
-            if (k.freqAt >= t0) return "Трансивер відповів на " + b + " бод (було " + cur + "): " + Bands.mhz(k.freq()) + " МГц. Швидкість змінено в Опціях → Трансивер";
+        boolean rts = ua.ft8ua.core.cat.Rigs.rtsHandshake(rig) && !"1".equals(wasRts) && !"RTS".equals(app.setting("desk.ptt", ""));
+        long end = System.currentTimeMillis() + 24000; // екран чекає 30 с
+        for (int pass = rts ? 0 : 1; pass < 2; pass++) {
+            app.set("desk.rts", pass == 0 ? "1" : wasRts);
+            for (int i = -1; i < BAUDS.length; i++) {
+                int b = i < 0 ? cur : BAUDS[i];
+                if (b == cur && (i >= 0 || pass == 1)) continue; // поточну без RTS уже перевірено
+                if (System.currentTimeMillis() > end) break;
+                app.set("desk.baud", String.valueOf(b));
+                try { dv.reopenRig(); } catch (Throwable e) { continue; }
+                ua.ft8ua.core.cat.Cat k = dv.cat();
+                if (k == null) continue;
+                long t0 = System.currentTimeMillis();
+                k.readFreq();
+                while (k.freqAt < t0 && System.currentTimeMillis() - t0 < 1200) try { Thread.sleep(100); } catch (InterruptedException e) { break; }
+                if (k.freqAt < t0) continue;
+                String f = Bands.mhz(k.freq()) + " МГц";
+                if (pass == 0) return "Трансивер відповів з увімкненим «Тримати RTS»" + (b == cur ? "" : " на " + b + " бод (було " + cur + ")") + ": " + f + ". Налаштування збережено в Опціях → Трансивер";
+                return "Трансивер відповів на " + b + " бод (було " + cur + "): " + f + ". Швидкість змінено в Опціях → Трансивер";
+            }
         }
         app.set("desk.baud", was);
+        app.set("desk.rts", wasRts);
         try { dv.reopenRig(); } catch (Throwable ignored) { } // повертаємо як було; помилку покаже сторожа CAT
         return null;
     }
@@ -221,6 +255,12 @@ final class Commands {
         boolean vox = "VOX".equals(app.setting("desk.ptt", "VOX"));
         if (c.equals("ptttest") && vox) return no(c, k != null ? "PTT через VOX. CAT підключено — надійніше вибрати «Керування: CAT», тоді передача вмикається командою без затримки" : "PTT через VOX — перевірте тоном для налаштування"); // 22.11: тестер — «дивно працював VOX» при робочому CAT
         if (k == null && app.lamp.noPort()) return no(c, "Порт трансивера не вибрано (Опції → Трансивер → Порт)");
+        if (k == null && !app.setting("desk.rig", "").isEmpty() && app.pf instanceof App.Devices && !app.station.transmitting()) { // 1.12 (тестер FT-991A): порт міг звільнитися (закрили MSHV) — пробуємо ще раз
+            App.Devices dv = (App.Devices) app.pf;
+            String e = dv.reopenRig();
+            k = dv.cat();
+            if (k == null) return no(c, "Немає з'єднання з трансивером" + (e == null || e.isEmpty() ? "" : ": " + e) + ". " + BUSY);
+        }
         if (k == null) return no(c, app.setting("desk.rig", "").isEmpty() ? "Трансивер не підключено" : "Немає з'єднання з трансивером");
         boolean catRig = !app.setting("desk.rig", "").isEmpty();
         if (!catRig && (c.equals("cattest") || "CAT".equals(app.setting("desk.ptt", "")))) return no(c, "Модель трансивера не вибрано — команди CAT не працюватимуть"); // 24.11 (тестер)
@@ -232,7 +272,7 @@ final class Commands {
             if (k.freqAt < t0) {
                 String b = baudScan(app);
                 if (b != null) { Report.ev("Тест CAT: " + b); return App.ok(true, b); }
-                return no(c, "Трансивер не відповів на запит частоти ні на " + app.rigBaud(ua.ft8ua.core.cat.Rigs.byName(app.setting("desk.rig", ""))) + " бод, ні на інших швидкостях. Перевірте порт і налаштування CAT у меню трансивера");
+                return no(c, "Трансивер не відповів на запит частоти ні на " + app.rigBaud(ua.ft8ua.core.cat.Rigs.byName(app.setting("desk.rig", ""))) + " бод, ні на інших швидкостях" + (ua.ft8ua.core.cat.Rigs.rtsHandshake(ua.ft8ua.core.cat.Rigs.byName(app.setting("desk.rig", ""))) ? " (і з «Тримати RTS»)" : "") + ". Перевірте порт і налаштування CAT у меню трансивера. " + BUSY);
             }
             String m = "Трансивер відповів: " + Bands.mhz(k.freq()) + " МГц";
             if (app.qso.band > 0 && Math.abs(app.qso.band - k.freq()) > 500) m += ". Увага: у програмі вибрано " + Bands.mhz(app.qso.band) + " МГц" + " — частоти різні";
@@ -276,6 +316,7 @@ final class Commands {
         put(new Cmd(0) { String run(App app, Http.Request r, String c) {
             String k = r.param("k", "");
             if ((k.startsWith("x.remote") || k.startsWith("p.remote")) && !r.isLocal()) return App.ok(false, "Вхід з інтернету налаштовується лише на самому пристрої"); // К2: не з мережі й не з сайту
+            if (k.startsWith("x.udp") && !r.isLocal()) return App.ok(false, "Обмін з іншими програмами налаштовується лише на самому пристрої"); // П34: адреса, з якої приймаються команди TX
             if (k.equals("p.remote_url")) { app.set("remote_url", r.param("v", "").trim()); return App.ok(true, ""); } // адреса ретранслятора (тести, свій сервер) — лише на пристрої (перевірка вище)
             String res = AppOpts.set(app, k, r.param("v", ""));
             return res != null ? res : App.ok(false, "невідомий параметр");
@@ -299,6 +340,13 @@ final class Commands {
     static void log() {
         put(new Cmd(0) { String run(App app, Http.Request r, String c) { return okm(app.logGuard.restore()); } }, "logrestore");
         put(new Cmd(0) { String run(App app, Http.Request r, String c) { app.lgMissing = 0; return App.ok(true, ""); } }, "lgdismiss");
+        put(new Cmd(0) { String run(App app, Http.Request r, String c) { return app.logGuard.info(r.remote); } }, "logfile");
+        put(new Cmd(NEVER | FREE) { String run(App app, Http.Request r, String c) { return c.equals("olog") ? OtherLogs.json(app) : OtherLogs.act(app, c.equals("ologimp")); } }, "olog", "ologimp", "ologno"); // П28 // П22: «Журнал» → «Файл журналу»
+        put(new Cmd(NEVER) { String run(App app, Http.Request r, String c) { // П22: відкрити теку з автокопією (на самій станції)
+            if (!(app.pf instanceof App.Files)) return App.ok(false, "Не вдалося відкрити теку");
+            String e = ((App.Files) app.pf).reveal(app.logGuard.adiName());
+            return App.ok(e == null || e.isEmpty(), e == null || e.isEmpty() ? "" : e);
+        } }, "logreveal");
         put(new Cmd(0) { String run(App app, Http.Request r, String c) { // 1.0 LogClear.undoImport
             long from = (long) App.num(app.setting("imp.from", "-1"), -1), to = (long) App.num(app.setting("imp.to", "-1"), -1);
             String live = app.setting("imp.live", "").replaceAll("[^0-9,]", ""); // Д5: живі QSO, записані під час імпорту
@@ -342,9 +390,9 @@ final class Commands {
         long n = app.store.count(false);
         if (!go(r)) {
             if (n <= 0) return App.ok(false, "Журнал і так порожній");
-            return ask("Очистити журнал програми?", "Буде видалено всі " + n + " QSO у телефоні. Спершу журнал збережеться у «Завантаження/FT8UA/ft8ua_log_до_очищення_….adi». Логбук QRZ.com не змінюється.", "Очистити");
+            return ask("Очистити журнал програми?", "Буде видалено всі " + n + " QSO у програмі на цьому пристрої. Спершу журнал збережеться у «Завантаження/FT8UA/ft8ua_log_before_clear_….adi». Логбук QRZ.com не змінюється.", "Очистити");
         }
-        String name = "ft8ua_log_до_очищення_" + new SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(new Date()) + ".adi";
+        String name = "ft8ua_log_before_clear_" + new SimpleDateFormat("yyyyMMdd_HHmm", Locale.ROOT).format(new Date()) + ".adi";
         String where;
         try {
             java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
@@ -484,7 +532,7 @@ final class Commands {
             for (String p : dv.serialPorts()) if (ua.ft8ua.core.cat.Rigs.bridgeSet(p) == r.set) { app.set("desk.port", p); m += " · порт " + p.split(" — ")[0]; break; }
         } else if (app.setting("desk.port", "").isEmpty()) {
             java.util.List<String> p = dv.serialPorts();
-            if (p != null && p.size() == 1) { app.set("desk.port", p.get(0)); m += " · порт " + p.get(0) + " вибрано сам: він один"; }
+            if (p != null && p.size() == 1) { app.set("desk.port", p.get(0)); m += " · порт вибрано сам (він один): " + p.get(0); }
         }
         if (!m.isEmpty()) Report.ev("Пресет моделі " + rig + m);
         return m;
@@ -524,6 +572,14 @@ final class Commands {
     static boolean hasOmni(App.Devices dv) { for (String p : dv.serialPorts()) if (isOmni(p)) return true; return false; }
     /** Чи є в списку портів міст для набору set (OmniRig / rigctld) — тоді модель показуємо. */
     static boolean hasBridge(App.Devices dv, int set) { for (String p : dv.serialPorts()) if (ua.ft8ua.core.cat.Rigs.bridgeSet(p) == set) return true; return false; }
+
+    /** 1.12 (тестери): «OmniRig (Windows)» видно в списку завжди; OmniRig не знайдено — пояснення замість мовчазного збою (null — усе гаразд). */
+    static String omniMissing(App app, App.Devices dv, String rig) {
+        ua.ft8ua.core.cat.Rigs.Rig r = ua.ft8ua.core.cat.Rigs.byName(rig);
+        if (r == null || r.set != ua.ft8ua.core.cat.Cat.OMNIRIG || hasBridge(dv, r.set)) return null;
+        if ("phone".equals(app.deviceKind)) return "OmniRig — програма лише для Windows. На телефоні: кабель USB до трансивера або «Hamlib rigctld» (rigctld на ПК чи Raspberry Pi у мережі)";
+        return "OmniRig не знайдено. Встановіть OmniRig (Windows), налаштуйте в ньому трансивер і перезапустіть FT8UA. На Linux і macOS — «Hamlib rigctld»";
+    }
 
     /** Вибрали порт «OmniRig N» чи «rigctld …» — модель теж міст, керування CAT (передачу вмикає OmniRig / rigctld, як налаштовано в ньому). */
     static String portPreset(App app, String port) {

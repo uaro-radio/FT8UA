@@ -149,9 +149,14 @@ body.dev #app{
 #voxw span{
   flex:1;
   min-width:0;
+  max-height:2.4em;
   overflow:hidden;
-  text-overflow:ellipsis;
-  white-space:nowrap;
+  font-size:calc(12px*var(--fz));
+  line-height:1.2;
+  cursor:pointer;
+}
+#voxw u{
+  color:var(--ac);
 }
 #voxw b{
   color:var(--ac);
@@ -318,7 +323,7 @@ body.voxw.dev #app{
 .info.two{
   white-space:normal;
   display:-webkit-box;
-  -webkit-line-clamp:3;
+  -webkit-line-clamp:5; /* №31: рядок стану при великому шрифті переходить на наступний рядок, а не обривається «…» */
   -webkit-box-orient:vertical;
   max-height:50px;
   padding-bottom:0;
@@ -362,10 +367,6 @@ body.voxw.dev #app{
 .cyc.tx i{
   background:var(--red);
 }
-@keyframes cycRun{
-  from{transform:translateX(-100%)}
-  to{transform:translateX(0)}
-}
 /* ---- таблиця */
 .hdr{
   margin:6px 1px 0;
@@ -397,7 +398,7 @@ body.voxw.dev #app{
 }
 .m{
   display:grid;
-  grid-template-columns:12px 18px 32px 39px 1fr;
+  grid-template-columns:calc(12px*var(--fz)) calc(18px*var(--fz)) calc(32px*var(--fz)) calc(39px*var(--fz)) 1fr; /* №3 */
   margin:2.1px 2.1px 0;
   min-height:48.7px;
   background:var(--row);
@@ -476,6 +477,7 @@ body.voxw.dev #app{
   font-weight:700;
   color:var(--ac);
 }
+.m .ct .tg.tgsq{color:#F09A3E;font-weight:700} /* П26: новий квадрат */
 .m .ct .tg.tgnew{ /* 22.11: нова країна (DXCC) — найпомітніша мітка */
   color:var(--ok);
   font-weight:800;
@@ -497,6 +499,12 @@ body.voxw.dev #app{
   color:var(--tx2);
   font-weight:400;
   margin-left:6px;
+}
+.csep{ /* П12: межа циклу в «Ефірі» */
+  height:0;
+  margin:3px 8px;
+  border-top:1px dashed var(--ac);
+  opacity:.45;
 }
 .bsep{
   display:flex;
@@ -584,6 +592,14 @@ body.voxw.dev #app{
 .txp .h b{
   flex:none;
 }
+.txp .why{
+  display:none;
+  margin-top:4px;
+  font-size:calc(12px*var(--fz));
+  line-height:1.25;
+  color:var(--ac);
+  cursor:pointer;
+}
 .txp .r{
   display:flex;
   gap:7px;
@@ -623,6 +639,20 @@ body.voxw.dev #app{
   color:var(--ac);
   font-weight:700;
   font-size:calc(14px*var(--fz));
+  cursor:pointer;
+}
+/* П31 (2.12): «Тон» — тональник з головного екрана, той самий діалог, що в Опції → Трансивер */
+.txp .tn{
+  flex:none;
+  min-width:52px;
+  padding:0 10px;
+  border:1.5px solid var(--btn);
+  border-radius:8px;
+  background:none;
+  color:var(--tx2);
+  font-weight:700;
+  font-size:calc(14px*var(--fz));
+  white-space:nowrap;
   cursor:pointer;
 }
 .txp .st{
@@ -667,6 +697,8 @@ body.voxw.dev #app{
   padding-top:8px;
   color:var(--tx2);
   font-size:calc(13px*var(--fz));
+  font-size:calc(13px*min(var(--fz),1.1)); /* №33: при 1,4 підписи не злипаються */
+  min-width:0;
   text-decoration:none;
   cursor:pointer;
   gap:1px;
@@ -683,6 +715,16 @@ body.voxw.dev #app{
 .nav a.on{
   color:var(--ac);
   font-weight:700;
+}
+html:lang(en) body:not(.wide) .nav a{
+  font-size:13px;
+  font-size:calc(13px*min(var(--fz),1.03)); /* «Spectrum» довше за укр. підписи */
+}
+@media (max-width:340px){
+  body:not(.wide) .nav a,html:lang(en) body:not(.wide) .nav a{
+    font-size:13px;
+    font-size:calc(13px*min(var(--fz),1));
+  }
 }
 /* ---- вікна (як Android AlertDialog) */
 .dim{
@@ -756,6 +798,10 @@ body.vo #voE.on{
   display:flex;
   flex-direction:column;
   box-shadow:0 10px 30px rgba(0,0,0,.6);
+}
+#dQsl .dlg{ /* 0.1.8 (№35, тестер): перегляд QSL-картки — на ширину вікна, текст картки читається */
+  width:calc(100% - 24px);
+  max-width:1000px;
 }
 .dlg h3{
   margin:0;
@@ -1104,6 +1150,16 @@ body.vo #voE.on{
   height:46px;
   padding:0 0 0 11px;
 }
+.oc.nr.hh{
+  height:auto;
+  min-height:46px;
+  flex-wrap:wrap;
+  padding-bottom:7px;
+}
+.oc.nr.hh .hn{
+  flex-basis:100%;
+  padding-right:11px;
+}
 .oc.nr .t{
   min-width:83px;
   flex:none;
@@ -1121,6 +1177,18 @@ body.vo #voE.on{
   font-size:calc(14px*var(--fz));
   padding:0 6px;
   outline:none;
+}
+/* 0.1.8 (№48, тестер): у темній темі розгорнутий список малювався світлим системним тлом — вибрану швидкість не видно */
+:root:not([data-theme=pole]) .oc.nr select{
+  color-scheme:dark;
+}
+.oc.nr select option{
+  background:var(--field);
+  color:var(--tx);
+}
+.oc.nr select option:checked{
+  background:var(--ac);
+  color:var(--onac);
 }
 .oc.nr .ib{
   margin-left:auto;
@@ -1778,6 +1846,21 @@ body.wide .pind{
   width:22px;
   height:22px;
 }
+.lbar .lt{
+  display:none;
+  font-size:calc(12px*var(--fz));
+  margin-left:4px;
+}
+body:not(.wide) .lbar .lb{
+  width:auto;
+  padding:0 7px;
+}
+body:not(.wide) .lbar .lt{
+  display:inline;
+}
+.lbar .lb.cal.on .lt{
+  display:none;
+}
 .lbar .lb.cal.on{
   width:auto;
   padding:0 10px;
@@ -2400,6 +2483,11 @@ body.wide .lday{
 :root[data-theme=pole] .m.cq .tx{
   background:#E3EEFC;
 }
+:root[data-theme=pole] .m .tx.own{ /* 0.1.8 (№46, тестер): свої виклики у світлій темі — тепле тло і смужка, відмінні від блакитного CQ */
+  background:#FBE7CF;
+  box-shadow:inset 3px 0 0 var(--ac);
+  padding-left:7px;
+}
 :root[data-theme=pole] .m .tx.wkd{
   opacity:.8;
 }
@@ -2435,6 +2523,20 @@ body.wide .lday{
   font-size:calc(13px*var(--fz));
   line-height:1.45;
   pointer-events:none;
+}
+#mtip .mcall{
+  display:block;
+  pointer-events:auto;
+  margin-top:6px;
+  min-height:34px;
+  padding:4px 14px;
+  border:0;
+  border-radius:8px;
+  background:var(--ac);
+  color:var(--onac);
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
 }
 #mcred{
   display:none;
@@ -2863,3 +2965,111 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .cnw{background:var(--acbg);border-radius:8px;padding:10px 12px}
 .cnw b{display:block;color:var(--ac);font-size:calc(15px*var(--fz))}
 .cnw span{font-size:calc(13px*var(--fz));color:var(--tx)}
+/* 30.11 (тестер PapaKosta; автор: «так, вимикач в Опціях»): водоспад смугою над декодами «Ефіру» */
+.wfab{position:relative;height:120px;margin:8px 0 2px;border-radius:8px;overflow:hidden;background:#000}
+.wfab[hidden]{display:none}
+body.wide .wfab{height:clamp(80px,15vh,150px)} /* П29: малий екран (720 px) — нижчий водоспад */
+#wfa{width:100%;height:100%;display:block}
+.wfsc{position:absolute;left:0;right:0;bottom:0;height:calc(14px*var(--fz));font-size:calc(10px*var(--fz));font-weight:700;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000;pointer-events:none}
+/* 30.11 (дизайнер): підписи — на своїй частоті (як торкання й полотно), а не рівномірно між краями; крайні — від краю */
+.wfsc span{position:absolute;bottom:1px;transform:translateX(-50%);white-space:nowrap}
+.wfsc span:nth-child(1){left:4px;transform:none}.wfsc span:nth-child(2){left:16.667%}.wfsc span:nth-child(3){left:33.333%}
+.wfsc span:nth-child(4){left:50%}.wfsc span:nth-child(5){left:66.667%}.wfsc span:nth-child(6){left:83.333%}.wfsc span:nth-child(7){right:4px;transform:none}
+@media (max-width:480px){.fzb .wfsc{height:100%}.fzb .wfsc span:nth-child(7){bottom:auto;top:1px}} /* великий шрифт: «3000 Гц» не налазить на «2500» */
+.m .ds.sl{cursor:help}
+/* 30.11 (US2YW; автор): колір рядка за статусом; легенда над «Ефіром» */
+#listA .m.c-nk,#listC .m.c-nk{background:var(--cnkb,rgba(170,90,230,.30));box-shadow:inset 4px 0 0 var(--cnk,#B57BEA)} /* П16б: свої кольори — змінні з Опцій */
+#listA .m.c-nb,#listC .m.c-nb{background:var(--cnbb,rgba(60,140,255,.28));box-shadow:inset 4px 0 0 var(--cnb,#5BA4F0)}
+#listA .m.c-ng,#listC .m.c-ng{background:var(--cngb,rgba(240,150,40,.26));box-shadow:inset 4px 0 0 var(--cng,#F09A3E)} /* П26: новий квадрат */
+#listA .m.c-nc,#listC .m.c-nc{background:var(--cncb,rgba(60,200,120,.22));box-shadow:inset 4px 0 0 var(--cnc,#4CC38A)}
+#listA .m.c-me,#listC .m.c-me{background:var(--cmeb,rgba(255,70,70,.38));box-shadow:inset 4px 0 0 var(--cme,#FF6B6B)}
+#listA .m.c-cq .tx,#listC .m.c-cq .tx{font-weight:700} /* П16а: CQ — жирний; без статусу — жовта смуга */
+#listA .m.c-cq0,#listC .m.c-cq0{box-shadow:inset 4px 0 0 var(--ccq,#F2C12E)}
+.alg{display:flex;flex-wrap:wrap;gap:2px 12px;padding:3px 8px;font-size:calc(11px*var(--fz));color:var(--tx)}
+.alg[hidden]{display:none}
+.alg b{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+
+/* П18 + П24 (тестери 30.11, 1.12): «Вигляд списків: Таблиця» — без карток-рамок */
+body.wide.compact .m{
+  margin:0;
+  border:0;
+  border-bottom:1px solid var(--rowb);
+  border-radius:0;
+}
+.lq.lqc{
+  display:grid;
+  grid-template-columns:44px minmax(70px,auto) minmax(0,1fr) 46px 40px minmax(0,auto) minmax(0,auto) 22px 30px;
+  column-gap:8px;
+  align-items:center;
+  margin:0;
+  border:0;
+  border-bottom:1px solid var(--rowb);
+  border-radius:0;
+  padding:3px 6px;
+  cursor:pointer;
+  font-size:calc(13px*var(--fz));
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+}
+.lq.lqc .cl{font-size:calc(14px*var(--fz))}
+.lq.lqc .tm,.lq.lqc .md,.lq.lqc .rs{color:var(--tx2)}
+.lq.lqc .cn{padding:0}
+.lq.lqc .bd{border:0;padding:0;font-weight:700;background:none}
+.lq.lqc .gk,.lq.lqc .rs{overflow:hidden;text-overflow:ellipsis}
+.lq.lqc .st{text-align:center;color:var(--tx2)}
+.lq.lqc .st.ok{color:var(--ac);font-weight:700}
+.lq.lqc .lbi{background:none;border:0;padding:0;color:var(--ac);cursor:pointer;height:24px}
+.lq.lqc .lbi .ic{width:18px;height:18px}
+@media (max-width:640px){ /* телефон: без локатора й рапортів — вони в редагуванні */
+  .lq.lqc{grid-template-columns:40px minmax(64px,auto) minmax(0,1fr) 40px 34px 18px 26px;column-gap:6px}
+  .lq.lqc .gk,.lq.lqc .rs{display:none}
+}
+
+/* П28: підказка імпорту журналу WSJT-X / JTDX над списком «Журналу» */
+.olog{display:flex;align-items:center;gap:8px;margin:4px 6px;padding:8px 10px;border:1px solid var(--ac);border-radius:6px;font-size:calc(13px*var(--fz));line-height:1.35}
+.olog>div{flex:1;min-width:0}
+.olog .nt{color:var(--tx2);font-size:calc(12px*var(--fz))}
+.olog button{background:none;border:1px solid var(--ac);border-radius:5px;color:var(--ac);padding:4px 10px;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.olog[hidden]{display:none}
+.txp .msg.hint{
+  font-size:calc(13px*var(--fz));
+  letter-spacing:0;
+  word-spacing:0;
+  line-height:1.15;
+}
+.txp .msg.hint span{
+  white-space:normal;
+  text-overflow:clip;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+}
+.alg s{
+  opacity:.7;
+}
+.alg i{
+  font-style:normal;
+}
+/* №23: телефон, великий шрифт — шапка й час у рядках ростуть разом зі шрифтом, текст обрізається «…» */
+body:not(.wide) .hdr{font-size:calc(13px*(1 + (var(--fz) - 1)*.3))}
+body:not(.wide) .hdr .t,body:not(.wide) .hdr .wd{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body:not(.wide) .hdr span[title]{width:calc(32.5px*var(--fz))!important}
+body:not(.wide) .hdr .t{min-width:0}
+body:not(.wide) .m .ut{width:calc(52px*var(--fz))}
+body:not(.wide) .m .ut,body:not(.wide) .m .ut small{white-space:nowrap}
+body:not(.wide) .m .fq{padding-left:calc(7px*var(--fz))}
+/* №27: Виклик, великий шрифт на телефоні — блок діапазону не стискається нижче свого тексту. Усі значення при --fz:1 дорівнюють колишнім */
+body:not(.wide) .band.sm{min-width:calc((var(--fz) - 1)*190px);padding:0 calc(8px - (var(--fz) - 1)*7.5px);font-size:calc(16px - (var(--fz) - 1)*4px)}
+body:not(.wide) #s-call .top .row{gap:calc(6px - (var(--fz) - 1)*5px)}
+body:not(.wide) #s-call .top .cb{width:calc(42px - (var(--fz) - 1)*15px);padding:calc(11px - (var(--fz) - 1)*7.5px)}
+body:not(.wide) #s-call .top .pill{font-size:calc(16px*(1 + (var(--fz) - 1)*.4));padding:0 calc(16px - (var(--fz) - 1)*15px);min-width:calc(56px - (var(--fz) - 1)*140px)}
+/* №28: Журнал, великий шрифт на телефоні — дата й частота в рядок, статус не обрізається, пошук ширший */
+body:not(.wide) .lq .w1,body:not(.wide) .lq .w2{font-size:calc(13px*(1 + (var(--fz) - 1)*.4))}
+body:not(.wide) .lq .st{font-size:calc(12px*(1 + (var(--fz) - 1)*.2));overflow-wrap:anywhere;text-overflow:clip}
+body:not(.wide) .lq .lbt{padding:0 calc(12px - (var(--fz) - 1)*10px);min-width:calc(56px - (var(--fz) - 1)*140px)}
+body:not(.wide) .lbar input{font-size:calc(16px*(1 + (var(--fz) - 1)*.4))}
+body:not(.wide) .lbar input::placeholder{font-size:calc(1em - (var(--fz) - 1)*.5em)}
+body:not(.wide) .lbar .lb .ic{width:calc(22px - (var(--fz) - 1)*10px);height:calc(22px - (var(--fz) - 1)*10px)}
+/* №32: телефон, великий шрифт — «У циклі 0 · усього 28» не злипається з «Відстань»: заголовок стискається, а колонка «Відстань» не стискається */
+body:not(.wide) .hdr .wd{flex:none;padding-left:6px}
+body:not(.wide) .hdr .t{flex:1 1 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;padding:0 6px}

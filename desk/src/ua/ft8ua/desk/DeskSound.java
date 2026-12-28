@@ -163,9 +163,9 @@ public final class DeskSound implements Station.AudioOut {
             public void run() {
                 l.start();
                 byte[] b = new byte[4096];
-                float v = volume;
                 int i = 0, bs = outB / 8;
                 while (i < w.length && !Thread.currentThread().isInterrupted()) {
+                    float v = volume; // 0.1.8 (№51, тестер FT-450D): повзунок діє під час передачі
                     int n = Math.min(b.length / bs, w.length - i);
                     for (int k = 0; k < n; k++) {
                         float x = Math.max(-1f, Math.min(1f, w[i + k] * v));

@@ -13,6 +13,7 @@ import java.util.TimeZone;
  */
 final class DeskGps {
     private DeskGps() { }
+    static final long SETTLE_MS = 2500;
 
     /** Результат: {поправка мс, широта, довгота} або помилка. */
     interface Fix { void done(long ofs, double lat, double lon, String err); }
@@ -39,7 +40,9 @@ final class DeskGps {
                 long end = System.currentTimeMillis() + (sawNmea ? 60000 : 4000);
                 StringBuilder line = new StringBuilder();
                 byte[] b = new byte[256];
+                double[] best = null; long bestOfs = 0, until = 0;
                 while (System.currentTimeMillis() < end) {
+                    if (until != 0 && System.currentTimeMillis() >= until) break;
                     int n = p.readBytes(b, b.length);
                     long now = System.currentTimeMillis();
                     for (int i = 0; i < n; i++) {
@@ -49,10 +52,15 @@ final class DeskGps {
                             line.setLength(0);
                             if (s.startsWith("$") && s.length() > 6) { if (!sawNmea) end = now + 60000; sawNmea = true; }
                             double[] r = rmc(s);
-                            if (r != null) { f.done((long) r[0] - now, r[1], r[2], null); return; }
+                            if (r != null) { // 0.1.8 (№41, тестер QMX+): приймач віддає накопичені рядки пачкою — ще 2,5 с, найсвіжіший (максимум різниці)
+                                long d = (long) r[0] - now;
+                                if (best == null || d > bestOfs) { best = r; bestOfs = d; }
+                                if (until == 0) until = now + SETTLE_MS;
+                            }
                         } else if (line.length() < 200) line.append(c);
                     }
                 }
+                if (best != null) { f.done(bestOfs, best[1], best[2], null); return; }
             } finally { p.closePort(); }
             if (sawNmea) break;
         }

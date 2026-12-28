@@ -126,6 +126,9 @@ public class AppTest {
         c("водоспад: «лише нові» — порожньо без нового звуку", sp2.contains("\"rows\":[]"));
         String days = A.get("/api/logdays");
         c("дні журналу", days.contains("\"n\":1"));
+        String lf = A.get("/api/cmd?c=logfile");
+        c("П22: «Журнал» → «Файл журналу» — шлях автокопії", lf.contains("\"ok\":true") && lf.contains("ft8ua_log.adi") && lf.contains("\"auto\":true"));
+        c("П15: назва експорту — позивний, дата й час", Adif.exportName("UT3UTX", "").matches("ft8ua_log_UT3UTX_20[0-9]{6}_[0-9]{4}\\.adi") && Adif.exportName("", "_filtered").matches("ft8ua_log_filtered_[0-9_]+\\.adi"));
         String opts = A.get("/api/opts");
         c("опції: розділи як 1.0 (Станція → Довідка) і значення", opts.indexOf("\"id\":\"station\"") < opts.indexOf("\"id\":\"rig\"") && opts.indexOf("\"id\":\"rig\"") < opts.indexOf("\"id\":\"rxtx\"")
                 && opts.indexOf("\"id\":\"rxtx\"") < opts.indexOf("\"id\":\"sound\"") && opts.indexOf("\"id\":\"sound\"") < opts.indexOf("\"id\":\"auto\"")

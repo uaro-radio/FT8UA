@@ -204,7 +204,7 @@ final class WebMore {
         final String w = where(r, a);
         Http.Response x = Http.Response.bytes("application/octet-stream", new byte[0]);
         x.stream = new Http.Stream() { public void writeTo(java.io.OutputStream o) throws java.io.IOException { Adif.write(app.db, o, app.qso.myCall, w, a.toArray()); } };
-        x.headers.put("Content-Disposition", "attachment; filename=\"ft8ua_log" + (a.isEmpty() && w.equals(" WHERE deleted = 0") ? "" : "_filtered") + ".adi\"");
+        x.headers.put("Content-Disposition", "attachment; filename=\"" + Adif.exportName(app.qso.myCall, a.isEmpty() && w.equals(" WHERE deleted = 0") ? "" : "_filtered") + "\""); // П15: дата й час у назві
         return x;
     }
 

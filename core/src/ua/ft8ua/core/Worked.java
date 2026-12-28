@@ -14,6 +14,7 @@ final class Worked {
     private volatile Map<String, Set<Integer>> dxBand = null;   // діапазон → DXCC
     private volatile Set<Integer> dxAll = null, dxDay = null;
     private volatile Set<String> callBand = null;              // «ПОЗИВНИЙ|20m»
+    private volatile Set<String> gridBand = null;              // П26: «KO50|2m» — квадрати (4 знаки), уже в журналі на діапазоні
     private volatile long at;
     private volatile int seq = -1;
     private volatile String day = "";
@@ -40,11 +41,14 @@ final class Worked {
                     f.setTimeZone(TimeZone.getTimeZone("UTC"));
                     final String since = f.format(new Date(System.currentTimeMillis() - 24 * 3600 * 1000L));
                     final Cty cty = app.cty();
-                    app.db.each("SELECT call, band, qso_date, time_on, dxcc FROM qso WHERE deleted = 0", new ua.ft8ua.core.db.Db.Row() {
+                    final Set<String> gb = new HashSet<String>();
+                    app.db.each("SELECT call, band, qso_date, time_on, dxcc, grid FROM qso WHERE deleted = 0", new ua.ft8ua.core.db.Db.Row() {
                         public void on(Object[] r) {
                             String call = r[0] == null ? "" : String.valueOf(r[0]).toUpperCase(Locale.ROOT).trim();
                             String b = r[1] == null ? "" : String.valueOf(r[1]).toLowerCase(Locale.ROOT).trim();
                             cb.add(Station.baseCall(call) + "|" + b);
+                            String gr = r[5] == null ? "" : String.valueOf(r[5]).trim().toUpperCase(Locale.ROOT);
+                            if (gr.length() >= 4 && Locator.isGrid(gr.substring(0, 4))) gb.add(gr.substring(0, 4) + "|" + b);
                             int dx = r[4] == null ? 0 : ((Number) r[4]).intValue();
                             if (dx <= 0) dx = cty.dxcc(call);
                             if (dx <= 0) return;
@@ -56,7 +60,7 @@ final class Worked {
                             if (dt.compareTo(since) >= 0) dayS.add(dx);
                         }
                     });
-                    dxBand = band; dxAll = all; dxDay = dayS; callBand = cb;
+                    dxBand = band; dxAll = all; dxDay = dayS; callBand = cb; gridBand = gb;
                     seq = s0; day = utcDay(System.currentTimeMillis()); at = System.currentTimeMillis();
                 } catch (Throwable e) {
                     Report.ev("Worked: " + e);
@@ -81,6 +85,14 @@ final class Worked {
         if (!all.contains(dx)) return 4;
         if (bs == null || !bs.contains(dx)) return 3;
         return dd != null && dd.contains(dx) ? 1 : 2;
+    }
+
+    /** П26 (тестер 1.12): квадрата (4 знаки) на цьому діапазоні в журналі ще немає — для УКХ і «200+ країн уже є». Журнал не прочитано чи локатора немає — false. */
+    boolean newGrid(String grid, String band) {
+        Set<String> gb = gridBand;
+        if (gb == null || grid == null || grid.length() < 4) return false;
+        String g = grid.substring(0, 4).toUpperCase(Locale.ROOT);
+        return Locator.isGrid(g) && !gb.contains(g + "|" + band.toLowerCase(Locale.ROOT));
     }
 
     String tag(String call, String band) {

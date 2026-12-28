@@ -35,6 +35,7 @@ async function qslOf(p, call, hm) {
   const phone = await (await b.newContext({ viewport: { width: 384, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })).newPage();
   const errs = []; phone.on('pageerror', e => errs.push(String(e)));
   await phone.goto(`http://127.0.0.1:${port}/` + KEY); await phone.waitForTimeout(3000); await phone.evaluate(spy);
+  await phone.evaluate(() => new Promise(r => api('api/cmd?c=set&k=p.ui_compact&v=0', r))); await phone.waitForTimeout(2500); // 0.1.8: тест — на картках журналу (ПК типово «Таблиця»)
   await openLog(phone);
   let r0 = await row(phone, 'HA5XX', '09:30');
   ok(r0 && !r0.eqsl, '[384] журнал: HA5XX 09:30 є, QSL поштою ще не надсилали' + (r0 ? '' : ' (рядка немає)'));

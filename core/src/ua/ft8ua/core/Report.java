@@ -69,10 +69,10 @@ public final class Report {
     static final Set<String> PRIVATE = new HashSet<String>(Arrays.asList("contest.addr1", "contest.addr2", "contest.opname", "contest.ops", "contest.club",
             "qsl_name", "qsl_surname", "qsl_nick", "qsl_site", "qsl_title", "inst_id"));
     /** В10: у nalashtuvannia.txt значення лише цих (технічних) налаштувань; решта — «(приховано)». */
-    static final Set<String> SHOWN = new HashSet<String>(Arrays.asList("adi_backup", "msg_raw", "alc_alarm", "ap_battery", "ap_cq_limit", "ap.heard", "ap_hours", "ap_max_qso",
+    static final Set<String> SHOWN = new HashSet<String>(Arrays.asList("adi_backup", "adi_append", "air_kind", "msg_raw", "air_wf", "wf_hi", "ui_fz", "ui_compact", "hunt_new", "ap_wait", "ap_cq_pause", "air_dist", "air_show", "air_cty", "air_color", "alc_alarm", "ap_battery", "ap_cq_limit", "ap.heard", "ap_hours", "ap_max_qso",
             "ap.priority", "autolog", "autolog_at", "autopilot", "auto_txfreq", "band", "cache_auto", "clock.air", "clock_air_auto", "clock.auto", "clock.offset",
             "contest.on", "contest.cat", "contest.assisted", "contest.freq", "contest.no", "contest.unlocked", "cqmod", "crash_auto", "cty_checked", "deep",
-            "desk.baud", "desk.civ", "desk.in", "desk.out", "desk.port", "desk.ptt", "desk.rig", "desk.rts", "dev.rec", "dev.reply", "dev.unlocked", "filter.cont", "filter.dxcc",
+            "desk.baud", "desk.civ", "desk.in", "desk.keepmode", "desk.out", "desk.port", "desk.ptt", "desk.rig", "desk.rts", "dev.rec", "dev.reply", "dev.unlocked", "filter.cont", "filter.dxcc",
             "filter.prefixes", "gps_time_at", "gps_time_auto", "gps_time_ofs", "hunt.dxcc", "hunt.on", "hunt.prefixes", "idle_off", "imp.at", "imp.from", "imp.to", "in_gain_db",
             "in_source", "keep_screen", "lang", "migrated_at", "migrated_from_10", "my.call", "my.grid", "my_rig", "my_antenna", "noreply", "after_qso", "ntp_at", "ntp_auto",
             "out_bits", "out_rate", "phone_alerts", "psk_spot", "pttdelay", "rate_fix", "remote_on", "remote_tx", "snd_set", "swr_alarm", "swr_stop", "synfreq",
@@ -211,12 +211,26 @@ public final class Report {
         };
         String crash = CrashBox.pending(); // падіння минулого запуску (передреліз, п. 1)
         if (!crash.isEmpty()) { parts = Arrays.copyOf(parts, parts.length + 1); parts[parts.length - 1] = new String[]{"crash.txt", crash}; }
+        String start = startupLog(app); // 2.12 (Н-лог): падіння ПК до вікна (DeskMain.startupLog)
+        if (!start.isEmpty()) { parts = Arrays.copyOf(parts, parts.length + 1); parts[parts.length - 1] = new String[]{"startup.log", start}; }
         int cut = 0;
         while (true) {
             byte[] z = zipParts(parts, sec, cut);
             if (z.length <= MAX_ZIP || cut >= 6) return z;
             cut++;
         }
+    }
+
+    /** startup.log з теки даних, якщо є і не старший 14 діб (до 64 КБ); інакше "". */
+    static String startupLog(App app) {
+        try {
+            java.io.File d = app.pf instanceof App.Dirs ? ((App.Dirs) app.pf).dataDir() : null;
+            java.io.File f = d == null ? null : new java.io.File(d, "startup.log");
+            if (f == null || !f.isFile() || System.currentTimeMillis() - f.lastModified() > 14L * 86400000L) return "";
+            byte[] b = java.nio.file.Files.readAllBytes(f.toPath());
+            if (b.length > 64 * 1024) b = Arrays.copyOf(b, 64 * 1024);
+            return new String(b, StandardCharsets.UTF_8);
+        } catch (Throwable e) { err("звіт: startup.log", e); return ""; }
     }
 
     static byte[] zipParts(String[][] parts, List<String> sec, int cut) {

@@ -222,6 +222,14 @@ public final class Ft8Service extends Service {
     /** Служба вже знищується — init() у фоні не повинен нічого запускати (перевірка коду: гонка init/onDestroy). */
     volatile boolean destroyed;
 
+    /** 0.1.8 (№49, тестер): програму змахнули зі списку останніх — без передачі й автопілота закриваємося повністю (мікрофон звільняється); з ними — працюємо далі у фоні. */
+    @Override public void onTaskRemoved(Intent root) {
+        App a = app;
+        boolean busy = a != null && (a.station.transmitting() || a.qso.activated() || a.qso.autopilot);
+        if (!busy) stopSelf(); // onDestroy закриває запис і знімає сповіщення
+        super.onTaskRemoved(root);
+    }
+
     @Override public void onDestroy() {
         destroyed = true;
         running = false;
@@ -339,10 +347,10 @@ public final class Ft8Service extends Service {
                     short[] b = new short[2048];
                     float[] fb = new float[2048];
                     boolean fl = outFloat;
-                    float v = volume;
                     t.play();
                     int i = 0;
                     while (i < w.length && !Thread.currentThread().isInterrupted()) {
+                        float v = volume; // 0.1.8 (№51): повзунок діє під час передачі
                         int n = Math.min(b.length, w.length - i);
                         if (fl) {
                             for (int k = 0; k < n; k++) fb[k] = Math.max(-1f, Math.min(1f, w[i + k] * v));
@@ -385,7 +393,7 @@ public final class Ft8Service extends Service {
             final Cat c = new Cat(Cat.RIGCTLD, 0, mode == Cat.PTT_VOX ? Cat.PTT_VOX : Cat.PTT_CAT, r);
             if (r.open(port, c)) { c.ptt(false); cat = c; c.setFreq(app.qso.band); c.setUsbMode(); }
         } else if (port.startsWith("BT:")) {
-            final Cat c = new Cat(rig == null ? Cat.ICOM : rig.set, app.rigCiv(rig), mode, bt);
+            final Cat c = new Cat(rig == null ? Cat.ICOM : rig.set, app.rigCiv(rig), mode, bt); c.keepMode = "1".equals(app.setting("desk.keepmode", "0")); // 0.1.8 (№40)
             if (bt.open(this, port.substring(3).trim(), c)) { c.ptt(false); cat = c; c.setFreq(app.qso.band); c.setUsbMode(); }
         } else if (port.startsWith("USB:")) {
             if (usbRx == null) {
@@ -395,7 +403,7 @@ public final class Ft8Service extends Service {
                 if (Build.VERSION.SDK_INT >= 33) registerReceiver(usbRx, new android.content.IntentFilter(UsbSerial.ACTION), Context.RECEIVER_NOT_EXPORTED);
                 else registerReceiver(usbRx, new android.content.IntentFilter(UsbSerial.ACTION));
             }
-            final Cat c = new Cat(rig == null ? Cat.ICOM : rig.set, app.rigCiv(rig), mode, usb);
+            final Cat c = new Cat(rig == null ? Cat.ICOM : rig.set, app.rigCiv(rig), mode, usb); c.keepMode = "1".equals(app.setting("desk.keepmode", "0")); // 0.1.8 (№40)
             if (usb.open(this, port, baud, c)) { c.ptt(false); if ("1".equals(app.setting("desk.rts", "0")) && Rigs.rtsHandshake(rig) && mode != Cat.PTT_RTS) usb.setRts(true); cat = c; c.setFreq(app.qso.band); c.setUsbMode(); } // 22.11: Yaesu з CAT RTS
         }
     }
@@ -608,6 +616,15 @@ public final class Ft8Service extends Service {
                 return null;
             } catch (Throwable e) { android.util.Log.e("FT8UA2", "save", e); return null; }
         }
+        /** П22: «Журнал» → «Відкрити теку»: Android — програма «Завантаження» (файли), там тека FT8UA. */
+        public String reveal(String name) {
+            try {
+                android.content.Intent i = new android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(i);
+                return "";
+            } catch (Throwable e) { return "Відкрийте «Файли» → «Завантаження» → FT8UA"; }
+        }
+        public boolean canReveal() { return true; }
         /** Підтека з імені «ПІДТЕКА/файл» (лише літери, цифри, «-», «_»), інакше — сама «Download/FT8UA/». */
         String dirOf(String name) { String d = ua.ft8ua.core.App.subDir(name); return d.isEmpty() ? "Download/FT8UA/" : "Download/FT8UA/" + d + "/"; }
         String fileOf(String name) { int k = name.lastIndexOf('/'); return k < 0 ? name : name.substring(k + 1); }

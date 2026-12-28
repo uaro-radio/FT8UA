@@ -11,6 +11,6 @@ cp desk/out/ft8ua.jar "$P/"; cp -r desk/out/lib "$P/lib"
   --strip-debug --no-header-files --no-man-pages --compress=zip-6 --output "$P/runtime"
 find "$P/runtime" -name "*.debuginfo" -delete  # JDK з Ubuntu містить debuginfo (~750 МБ)
 sed "s/@VER@/$V/g" desk/linux/README.txt > "$P/README.txt"
-cp desk/linux/ft8ua.sh desk/linux/FT8UA.desktop desk/linux/ft8ua.png "$P/"; chmod +x "$P/ft8ua.sh"
+cp desk/linux/ft8ua.sh desk/linux/ft8ua.desktop desk/linux/ft8ua.png "$P/"; chmod +x "$P/ft8ua.sh"
 tar -C "$OUT" -czf "$OUT/FT8UA-$V-linux-x64.tar.gz" FT8UA
 echo "$OUT/FT8UA-$V-linux-x64.tar.gz"

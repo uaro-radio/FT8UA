@@ -10,6 +10,16 @@ final class LogGuard {
     LogGuard(App app) { this.app = app; }
 
     private volatile boolean adiPending;
+    /** П22 (1.12): куди востаннє записано автокопію (як повернула оболонка) — для рядка в «Журналі». */
+    volatile String lastPath = "";
+
+    /** П22: відомості для «Журнал» → «Файл журналу»: автокопія увімкнена, де лежить, скільки QSO. */
+    String info(boolean remote) {
+        String p = lastPath;
+        if (p.isEmpty() || remote) p = "Завантаження/FT8UA/" + adiName(); // через сайт — без повного шляху (ім'я користувача ОС)
+        return new Json().obj().kv("ok", true).kv("auto", !"0".equals(app.setting("adi_backup", "1"))).kv("path", p)
+                .kv("n", (int) App.num(app.setting(countKey(), "-1"), -1)).kv("open", app.pf instanceof App.Files && ((App.Files) app.pf).canReveal()).end().toString();
+    }
 
     /** Автокопія на всіх платформах — «Завантаження/FT8UA/<ПОЗИВНИЙ>/ft8ua_log.adi» (14.11, автор); позивного ще немає — «Завантаження/FT8UA/ft8ua_log.adi». */
     String adiName() {
@@ -22,6 +32,35 @@ final class LogGuard {
         App.Files f = (App.Files) app.pf;
         byte[] b = f.load(adiName());
         return b != null ? b : f.load("ft8ua_log.adi");
+    }
+
+    /** 0.1.8 (№36, тестер): «Дописувати нові QSO» — як WSJT-X: нові QSO в кінець файлу; файлу немає (перейменували) — новий лише з новими. */
+    private String lastKey() { String n = adiName(); return n.indexOf('/') < 0 ? "adi_last" : "adi_last." + n.substring(0, n.indexOf('/')); }
+    private long maxId() { Object v = app.db.query("SELECT MAX(id) FROM qso").get(0)[0]; return v == null ? 0 : ((Number) v).longValue(); }
+    /** Опцію ввімкнено: дописувати з наступного QSO. */
+    void appendFrom() { app.set(lastKey(), String.valueOf(maxId())); }
+    private void append() throws java.io.IOException {
+        long last = (long) App.num(app.setting(lastKey(), "-1"), -1), mx = maxId();
+        if (last < 0) { app.set(lastKey(), String.valueOf(mx)); return; }
+        java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+        Adif.write(app.db, bo, app.qso.myCall, " WHERE deleted = 0 AND id > ? AND id <= ?", new Object[]{last, mx});
+        byte[] add = bo.toByteArray();
+        if (eors(add) == 0) { app.set(lastKey(), String.valueOf(mx)); return; }
+        App.Files f = (App.Files) app.pf;
+        byte[] old = f.load(adiName()), data = add;
+        if (old != null && old.length > 0) {
+            String a = new String(add, java.nio.charset.StandardCharsets.UTF_8);
+            int h = a.toUpperCase(java.util.Locale.ROOT).indexOf("<EOH>");
+            byte[] recs = a.substring(h < 0 ? 0 : a.indexOf('\n', h) + 1).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            boolean nl = old[old.length - 1] == '\n';
+            data = new byte[old.length + (nl ? 0 : 1) + recs.length];
+            System.arraycopy(old, 0, data, 0, old.length);
+            if (!nl) data[old.length] = '\n';
+            System.arraycopy(recs, 0, data, old.length + (nl ? 0 : 1), recs.length);
+        }
+        String at = f.save(adiName(), data);
+        if (at != null) { lastPath = at; app.set(lastKey(), String.valueOf(mx)); saveFail = false; }
+        else if (!saveFail) { saveFail = true; Report.ev("Автокопія ADI: не записано"); app.note("Автокопію журналу не записано — збережіть журнал вручну (Опції → Журнал)"); }
     }
 
     /** Лічильник QSO в автокопії — свій для кожного позивного (своя тека). */
@@ -74,6 +113,7 @@ final class LogGuard {
             try {
                 Thread.sleep(5000);
                 adiPending = false;
+                if ("1".equals(app.setting("adi_append", "0"))) { append(); return; } // 0.1.8 (№36)
                 java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
                 Adif.write(app.db, bo, app.qso.myCall);
                 byte[] data = bo.toByteArray();
@@ -84,7 +124,7 @@ final class LogGuard {
                     return;
                 }
                 app.shrinkOk = false;
-                if (((App.Files) app.pf).save(adiName(), data) != null) { app.set(countKey(), String.valueOf(n)); app.set("adi_shrink", "0"); app.lgMissing = 0; saveFail = false; }
+                String at = ((App.Files) app.pf).save(adiName(), data); if (at != null) { lastPath = at; app.set(countKey(), String.valueOf(n)); app.set("adi_shrink", "0"); app.lgMissing = 0; saveFail = false; }
                 else if (!saveFail) { saveFail = true; Report.ev("Автокопія ADI: не записано"); app.note("Автокопію журналу не записано — збережіть журнал вручну (Опції → Журнал)"); } // 24.11: раніше — мовчки
             } catch (Throwable e) { adiPending = false; Report.ev("Автокопія ADI: " + e); }
         } }, "ft8ua-adi");

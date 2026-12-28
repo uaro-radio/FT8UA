@@ -100,7 +100,7 @@ final class Guards {
             app.set("desk.civ", b);
             Report.ev("CI-V: трансивер відповідає з адреси " + b + " (у налаштуваннях було " + a + ") — адресу змінено");
             String m = ua.ft8ua.core.cat.Rigs.byCiv(k.civ), rig = app.setting("desk.rig", ""); // А2: підказати модель за адресою
-            alert("CI-V: трансивер відповідає з адреси " + b + ", а не " + a + ". Адресу змінено в Опціях → Трансивер" + (m.isEmpty() || java.util.Arrays.asList(m.split(", ")).contains(rig.replace("ICOM ", "")) ? "" : ". Це типова адреса " + m + " — якщо у вас інша модель, виберіть її там само"));
+            alert("CI-V: трансивер відповідає з іншої адреси. Було: " + a + ", стало: " + b + " (змінено в Опціях)" + (m.isEmpty() || java.util.Arrays.asList(m.split(", ")).contains(rig.replace("ICOM ", "")) ? "" : ". Модель з такою адресою: " + m + ". Якщо у вас інша, виберіть її в Опціях")); // 2.12: шматки — під переклад (T)
             if (app.qso.band > 0 && !app.station.transmitting()) app.pf.setDial(app.qso.band); // частота й режим, надіслані на стару адресу, не дійшли
         }
         if (k == null || now < catProbeAt || app.station.transmitting() || catScan) return;
@@ -148,6 +148,15 @@ final class Guards {
     /** «Тест CAT» перебирає швидкості (Commands.baudScan): порт навмисно перевідкривається — сторожа й опитування мовчать. */
     volatile boolean catScan;
 
+    long portLookAt; volatile boolean portSeen;
+    /** Чи є збережений порт у списку («COM5 — опис» порівнюємо за назвою до « — »). */
+    static boolean listed(java.util.List<String> ports, String port) {
+        if (ports == null) return false;
+        String sys = port.split(" — ")[0].trim();
+        for (String p : ports) if (p.split(" — ")[0].trim().equalsIgnoreCase(sys)) return true;
+        return false;
+    }
+
     void catGuard() {
         if (!(app.pf instanceof App.Devices) || !(app.pf instanceof Lamp.Health) || catScan) return;
         String port = app.setting("desk.port", "");
@@ -160,7 +169,23 @@ final class Guards {
             catWas = true;
             return;
         }
-        if (!catWas && !app.catLost) return; // ще не підключався — звичайне «CAT не підключено»
+        if (!catWas && !app.catLost) { // ще не підключався — звичайне «CAT не підключено»
+            // 0.1.8 (№47, тестер): кабель під'єднали після запуску — порт з'явився в списку → одна тиха спроба відкрити
+            if (now >= portLookAt && !catReopening && !app.station.transmitting()) { // перелік портів — не в потоці таймера (COM, rigctld до 0,3 с)
+                portLookAt = now + 3000;
+                catReopening = true;
+                final App.Devices dv = (App.Devices) app.pf;
+                final String pt = port;
+                Bg.start(new Runnable() { public void run() {
+                    try {
+                        boolean seen = listed(dv.serialPorts(), pt), was = portSeen;
+                        portSeen = seen;
+                        if (seen && !was && !app.station.transmitting()) { String e = dv.reopenRig(); if (e == null || e.isEmpty()) Report.ev("CAT: порт з'явився — підключено"); }
+                    } catch (Throwable e) { Report.ev("CAT: " + e); } finally { catReopening = false; }
+                } }, "ft8ua-catguard");
+            }
+            return;
+        }
         if (!app.catLost) {
             app.catLost = true;
             catRetryAt = now + 2000;
@@ -221,10 +246,20 @@ final class Guards {
         alert(m);
     }
 
+    /** Опції автопілота (тестер 22.11): п.6 — пауза замість зупинки після CQ без відповіді; п.7 — чекати ціль, зайняту іншим. */
+    static void apItems(AppOpts.J j, App app) {
+        if (!"0".equals(app.setting("ap_cq_limit", "0"))) j.item("s", "p.ap_cq_pause", "Замість зупинки — пауза", "Після стількох CQ без відповіді автопілот мовчить і знову дає CQ. Хто кличе вас — відповідає й під час паузи").v(app.setting("ap_cq_pause", "0"))
+                .opts(AppOpts.ints(0, 5, 10, 15, 30), new String[]{"Ні, зупинитися", "5 хв", "10 хв", "15 хв", "30 хв"}).end();
+        j.item("s", "p.hunt_new", "Полювання на нове", "Автопілот кличе й відповідає лише новим для журналу станціям (решту видно в «Ефірі», ручні виклики не обмежено). Разом зі списком країн — мають виконуватись обидві умови")
+                .v(app.setting("hunt_new", "0")).opts(AppOpts.ints(0, 1, 2, 3), new String[]{"Вимкнено", "Нові країни", "Нові країни на діапазоні", "Нові країни й квадрати на діапазоні"}).end(); // 22.11 п.1, П26
+        j.item("b", "p.ap_wait", "Чекати станцію, зайняту іншим", "Станція, яку кличе автопілот, почала QSO з іншим: чекати до 3 хв і кликати знову (вимкнено — одразу шукати іншу)").v("1".equals(app.setting("ap_wait", "0"))).end();
+    }
+
     /** Ліміти автопілота (1.0 checkAutopilotLimits): кількість QSO, години, CQ поспіль без відповіді, заряд батареї. */
     void apLimits() {
         QsoEngine qso = app.qso;
         boolean active = qso.autopilot && qso.activated();
+        if (active != apWas) qso.cqPauseUntil = 0; // пауза CQ — лише в межах одного сеансу автопілота
         if (active && !apWas) { apStart = System.currentTimeMillis(); qso.apQso = 0; qso.cqStreak = 0; }
         apWas = active;
         if (!active) return;
@@ -241,6 +276,14 @@ final class Guards {
             if (lvl > 0 && lvl < batt && !b.charging()) reason = "заряд батареї " + lvl + "%";
         }
         if (reason == null) return;
+        int pause = (int) App.num(app.setting("ap_cq_pause", "0"), 0);
+        if (pause > 0 && cqMax > 0 && qso.cqStreak >= cqMax && reason.contains("CQ поспіль")) { // 22.11 п.6 (тестер): пауза замість зупинки
+            qso.cqStreak = 0;
+            qso.cqPauseUntil = app.cycle.now() + pause * 60000L; // той самий годинник, що й nextTx (env.now)
+            Report.ev("Автопілот: " + reason + " — пауза " + pause + " хв");
+            app.note("Автопілот: " + cqMax + " CQ без відповіді — пауза " + pause + " хв, далі знову CQ");
+            return;
+        }
         stopTx();
         apWas = false;
         alert("Автопілот зупинив передачу: " + reason);

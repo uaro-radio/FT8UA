@@ -683,7 +683,7 @@ function openDay(day) {
       DAY_D = D.day;
       DAY_NAME = 'FT8UA_' + D.day + '.png';
       $('dySw').style.display = 'none';
-      $('dyT').textContent = 'Підсумок за ' + fmtD(D.day);
+      $('dyT').textContent = T('Підсумок за') + ' ' + fmtD(D.day);
       $('dyI').src = DAY_CV.toDataURL('image/png');
       close_();
       $('dDay').classList.add('on');
@@ -1183,6 +1183,10 @@ function openSum(ft, ftset) {
   }
   toast('Рахую весь журнал…');
   api('api/logsum?ft=' + ft + (ftset != null ? '&ftset=' + ftset : ''), function (S) {
+    if (S && S.error) {
+      toast('Не вдалося порахувати журнал — надішліть звіт (Довідка і звіт)'); // 1.12: помилку не видаємо за «Журнал порожній»
+      return;
+    }
     if (!S || !S.total) {
       toast(ft ? 'Журнал порожній' : 'Журнал порожній — спершу «Завантажити журнал з QRZ Logbook»');
       return;

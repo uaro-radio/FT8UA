@@ -17,10 +17,14 @@ public final class Locator {
         return false;
     }
 
-    /** Центр квадрата: {широта, довгота} у градусах; null — не локатор. */
+    /** Центр квадрата: {широта, довгота} у градусах; null — не локатор.
+     *  1.12 (тестер, Windows 11): з ADIF приходять 8-значні (KO50AB12) і неточні 6-значні — беремо найточніший правильний початок (6 або 4), а не null (падав «Загальний підсумок»). */
     public static double[] center(String g) {
-        if (!isGrid(g)) return null;
-        String u = g.toUpperCase();
+        if (g == null) return null;
+        String u = g.trim().toUpperCase();
+        if (u.length() > 6) u = u.substring(0, 6);
+        if (u.length() != 4 && !isGrid(u) && u.length() >= 4) u = u.substring(0, 4);
+        if (!isGrid(u)) return null;
         double lon = (u.charAt(0) - 'A') * 20 - 180 + (u.charAt(2) - '0') * 2;
         double lat = (u.charAt(1) - 'A') * 10 - 90 + (u.charAt(3) - '0');
         if (u.length() == 6) {

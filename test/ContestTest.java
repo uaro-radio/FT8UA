@@ -103,6 +103,10 @@ public class ContestTest {
         String tgNew = StateJson.tagOf(a, new App.Heard(rx(a, "CQ UKR UR1ZZ KO50", 0), 0, false));
         check("мітка «ПОВТОР»: UR5XX на 40 м — так, на 80 м і нова станція — ні", tg.equals("ПОВТОР") && !tg80.equals("ПОВТОР") && !tgNew.equals("ПОВТОР"));
         check("стан для екрана містить «ПОВТОР»", msgJson(a, new App.Heard(rx(a, "CQ UKR UR5XX KN29", 0), 0, false)).contains("\"tagA\":\"ПОВТОР\""));
+        // 2.12 (№15): локатор станції в рядку без локатора — з почутого раніше (call_grid)
+        a.db.exec("INSERT OR REPLACE INTO call_grid (call, grid, updated_at) VALUES (?,?,?)", "SP6CA", "JO90", 1L);
+        String gr = msgJson(a, new App.Heard(rx(a, "PR7EG SP6CA -17", 0), 0, false)), gr0 = msgJson(a, new App.Heard(rx(a, "PR7EG SP9ZZZ -17", 0), 0, false));
+        check("рядок «SP6CA → …» має gr=JO90; невідомий — без gr", gr.contains("\"gr\":\"JO90\"") && !gr0.contains("\"gr\""));
 
         // 4) Cabrillo
         String cab = a.contest.cabrillo();

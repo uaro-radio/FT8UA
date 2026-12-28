@@ -33,6 +33,7 @@ public class CoreTest {
         c("від'ємний час не ламає слот", cy.seq(-1) == 1 && cy.seq(-15001) == 0);
         System.out.println("Локатор");
         c("KO50 → FN42: ~7400 км, азимут ~305°", Math.abs(Locator.distanceKm("KO50", "FN42") - 7400) < 300 && Math.abs(Locator.azimuth("KO50", "FN42") - 305) < 10);
+        c("центр: 8-значний KO50AB12 = KO50AB; неточний KO50ZZ = KO50; сміття — null", java.util.Arrays.equals(Locator.center("KO50AB12"), Locator.center("KO50AB")) && java.util.Arrays.equals(Locator.center("KO50ZZ"), Locator.center("KO50")) && Locator.center("ZZ") == null && Locator.center(null) == null && Locator.center("K050") == null);
         c("KO50AA → KO50AA: 0 км; «ZZ99» не локатор", Locator.distanceKm("KO50AA", "KO50AA") == 0 && !Locator.isGrid("ZZ99"));
         System.out.println(f == 0 ? "ЯДРО (діапазони/цикли/локатор): УСІ " + n + " ПЕРЕВІРОК ЗЕЛЕНІ" : "ЯДРО: ПРОВАЛЕНО " + f + " з " + n);
         System.exit(f == 0 ? 0 : 1);

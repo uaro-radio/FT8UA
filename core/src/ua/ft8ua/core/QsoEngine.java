@@ -56,6 +56,10 @@ public final class QsoEngine {
     String exch() { if (sentNo <= 0) sentNo = contestNo; return rst(targetSnr) + " " + String.format(Locale.ROOT, "%04d", sentNo); }
     /** Ліміти автопілота (1.0): QSO з моменту ввімкнення, CQ поспіль без відповіді. */
     public volatile int apQso = 0, cqStreak = 0;
+    /** П30 (2.12): виклик з карти станції, якої зараз не чути — кличемо, щойно з'явиться в розшифровках (App.pendCheck). */
+    public volatile String pendCall = ""; volatile long pendSince = 0;
+    public volatile boolean waitBusy = false; volatile String waitCall = ""; volatile long waitSince = 0; // 22.11 п.7: чекати зайняту ціль (QsoScan.holdBusy)
+    public volatile long cqPauseUntil = 0; // 22.11 п.6: пауза CQ після K CQ без відповіді (Guards); хто кличе мене — відповідаємо
     public float txHz = 1500;
     public static final long DUPE_MS = 10 * 60 * 1000L;
 
@@ -68,6 +72,7 @@ public final class QsoEngine {
     float targetHz; int targetSeq, targetSnr;
     int order = 6, mySeq = 0;
     int txN; // Н7 (23.11): скільки разів поточний крок справді пішов в ефір (пізній клік — 73/RR73 ще не передано, CQ не можна)
+    int heardSnr = Integer.MIN_VALUE; Rx queued; long queuedAt; // 0.1.8: №43 рівень цілі в циклі (MIN — не чули); №44 другий, хто відповів на CQ (QsoScan.queueSecond)
     int sentTarget = -100, rcvdTarget = -100, sendReport = 0, receivedReport = 0; boolean gotReport; // В5: рапорт від цілі прийнято
     public int noReplyCount = 0;
     boolean activated = false, freeText = false;
@@ -160,6 +165,7 @@ public final class QsoEngine {
         if (order == 1 || order == 2) startTime = now;
         if (startTime == 0) startTime = now;
         if (order == 2 || order == 3) sentTarget = targetSnr;
+        if (QsoScan.mute(this, now)) return null; // 22.11: ціль ще працює з іншим / пауза CQ
         String t = textFor(order);
         if (t != null) txN++;
         if (t != null) { if (t.trim().toUpperCase(java.util.Locale.ROOT).startsWith("CQ ")) cqStreak++; else if (t.trim().length() > 0) cqStreak = 0; }
@@ -195,7 +201,7 @@ public final class QsoEngine {
 
     /** setTransmit: нова ціль (order -1 — за останнім словом extra: +1, після 73 — крок 1). */
     void setTransmit(String call, float hz, int seq, int snr, int o, String extra) {
-        startTime = 0;
+        startTime = 0; waitCall = ""; // 22.11 п.7: нова ціль (вручну чи автопілотом) — не чекаємо
         if (!call.equals(target)) { sentNo = 0; rcvdNo = 0; rcvdRst = ""; rcvdEx = ""; resetReports(); } // В5: рапорти попередньої станції — не цій // номер для нової станції — наступний; для тієї ж — не змінюється
         target = call;
         targetHz = hz == 0 ? txHz : hz;
@@ -235,7 +241,7 @@ public final class QsoEngine {
 
     /** Користувач обрав повідомлення: CQ — крок 1; мені — наступний крок; іншим — крок 1. */
     public synchronized void callStation(Rx m) {
-        if (m == null || m.from.isEmpty()) return;
+        if (m == null || m.from.isEmpty() || Rx.unknown(isMe(m.from) ? m.to : m.from)) return;
         if (isMe(m.from)) { // Н1 (23.11): свій рядок у «Виклику» — повторити цей крок тій самій станції (не кликати себе)
             if (m.isCQ() || m.to.length() < 3) { cq((m.seq + 1) % 2); return; }
             int ow = m.order();
@@ -251,14 +257,12 @@ public final class QsoEngine {
     static int next(int ord) { return ord <= -1 || ord >= 5 ? 1 : ord + 1; } // Д6: крок у відповідь; невідомий хвіст (−1) і 73 — крок 1, як callStation
     public synchronized void setFreeText(boolean on) { freeText = on; }
 
-    /** Кнопка «CQ»: на загальний виклик без зміни слоту (resetToCQ 1.0). */
-    public synchronized void toCq() { resetToCQ(); }
+    /** Кнопка «CQ»: на загальний виклик без зміни слоту (resetToCQ 1.0). */ public synchronized void toCq() { resetToCQ(); }
 
     /** Вибір кроку вручну (1…6), як натиск на рядок списку кроків 1.0. */
     public synchronized void setStep(int o) { if (o >= 1 && o <= 6 && (haveTarget() || o == 6)) { setOrder(o); noReplyCount = 0; } }
 
-    /** Перемкнути свій слот (парний/непарний). */
-    public synchronized void toggleSlot() { mySeq = 1 - mySeq; Report.ev("Слот TX → " + (mySeq == 0 ? "парний (00/30)" : "непарний (15/45)") + ": вручну"); }
+    /** Перемкнути свій слот (парний/непарний). */ public synchronized void toggleSlot() { mySeq = 1 - mySeq; Report.ev("Слот TX → " + (mySeq == 0 ? "парний (00/30)" : "непарний (15/45)") + ": вручну"); }
 
     /** Звіти поточного QSO: [дав, отримав] (−100 — ще немає). */
     public synchronized int[] reports() { return new int[]{sentTarget, rcvdTarget}; }
@@ -392,7 +396,7 @@ public final class QsoEngine {
 
     void gaveUp() { if (haveTarget() && order == 1) noAnswer.mark(target, env.now()); } // Ж2: вичерпано виклики, ціль жодного разу не відповіла
 
-    boolean excludedMsg(Rx m) { return m.seq == mySeq || m.band != band || env.excluded(m.from); }
+    boolean excludedMsg(Rx m) { return m.seq == mySeq || m.band != band || env.excluded(m.from) || Rx.unknown(m.from); }
 
     int targetOrderFrom(List<Rx> msgs) {
         for (int i = msgs.size() - 1; i >= 0; i--) {
@@ -407,6 +411,7 @@ public final class QsoEngine {
                     if (receivedReport == -100) receivedReport = m.snr;
                 }
                 sendReport = m.snr;
+                if (heardSnr == Integer.MIN_VALUE) heardSnr = m.snr; // №43: найновіше повідомлення цілі (цикл іде з кінця)
                 int ord = m.order();
                 if (ord != -1) return ord;
             }
@@ -419,13 +424,14 @@ public final class QsoEngine {
         if (msgs.get(0).seq == mySeq) return;
         if (autopilot && haveTarget() && order >= 1 && order <= 4) { // B2: ціль почала QSO з іншим — одразу відпустити (не чекати ліміту викликів)
             String other = QsoScan.busyWith(this, msgs);
+            if (QsoScan.holdBusy(this, other, msgs, env.now())) { callsMe(msgs); return; } // 22.11 п.7: чекаємо; хто кличе мене — відповідаємо
             if (other != null) {
                 Report.ev("Автопілот: " + target + " працює з " + other + " — відпускаю");
                 if (!newTarget(msgs)) resetToCQ();
                 return;
             }
         }
-        int newOrder = targetOrderFrom(msgs);
+        heardSnr = Integer.MIN_VALUE; int newOrder = targetOrderFrom(msgs);
         if (newOrder != -1) theyRepeat = newOrder + 1 == order && order >= 2 && order <= 4 ? theyRepeat + 1 : 0; // B7: прислав те саме, що й минулого разу
         if (newOrder != -1) noReplyCount = 0;
         updateRecord(newOrder);
@@ -439,7 +445,7 @@ public final class QsoEngine {
             return;
         }
         if (newOrder != -1) {
-            if (newOrder == 1 || newOrder == 2) { resetReports(); regen(); }
+            if (newOrder == 1 || newOrder == 2) { resetReports(); if (heardSnr != Integer.MIN_VALUE) targetSnr = heardSnr; regen(); } // 0.1.8 (№43): рапорт — з останнього почутого, не з першого
             setOrder(newOrder + 1);
             return;
         }
@@ -477,10 +483,10 @@ public final class QsoEngine {
             }
         }
         if (best != null) {
-            setTransmit(best.from, best.freqHz, best.seq, best.snr, next(best.order()), best.extra);
+            if (autopilot && !haveTarget()) QsoScan.queueSecond(this, msgs, best); setTransmit(best.from, best.freqHz, best.seq, best.snr, next(best.order()), best.extra);
             return true;
         }
-        return autopilotStart(msgs);
+        return QsoScan.callQueued(this) || autopilotStart(msgs); // №44: спершу другий з черги
     }
 
     // ---------------------------------------------------------------- автопілот

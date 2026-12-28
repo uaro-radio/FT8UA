@@ -76,12 +76,12 @@ public final class RemoteGate implements Http.Handler {
             "/api/remote/pin", "/api/remote/pair", "/api/remote/enable", "/api/remote/revoke", "/api/qrz", "/importLogData"));
 
     /** Команди /api/cmd?c=…, що керують передачею (2.0) — лише з дозволом «передача з мережі». */
-    public final Set<String> txCmds = new HashSet<String>(Arrays.asList("tx", "cq", "call", "auto", "tune", "ptttest", "txhz", "slot", "fn", "contest")); // contest — як x.contest (Н8)
+    public final Set<String> txCmds = new HashSet<String>(Arrays.asList("tx", "cq", "call", "callwait", "auto", "tune", "ptttest", "txhz", "slot", "fn", "contest")); // contest — як x.contest (Н8)
     /** Д2: ключі set, що керують передачею (автопілот, частота, слот, затримки), — теж лише з дозволом «передача з мережі». */
     public final Set<String> txKeys = new HashSet<String>(Arrays.asList("x.autopilot", "x.txhz", "x.slot", "x.txrx", "x.autotx", "x.txdelay", "x.pttdelay",
             "x.utcdelay", "x.contest", "x.contest_freq", "w.rig", "w.port", "w.ptt", "w.rts", "w.civ", "w.baud", "w.in", "w.out", "x.txband")); // Н8: годинник, частота змагань, PTT/порт; аудит 20.11: CI-V, швидкість, звук, смуга TX
     /** Команди, яких віддалено не можна ніколи. */
-    public final Set<String> neverCmds = new HashSet<String>(Arrays.asList("logclear", "devhide", "remotepin", "remoteon", "remotetx", "remotelogout", "upddl", "updinstall", "crash"));
+    public final Set<String> neverCmds = new HashSet<String>(Arrays.asList("logclear", "devhide", "remotepin", "remoteon", "remotetx", "remotelogout", "upddl", "updinstall", "crash", "logreveal", "olog", "ologimp", "ologno")); // 1.12: тека журналу, журнал WSJT-X — лише на станції
 
     public RemoteGate(Http.Handler inner, Store store, Audit audit) { this.inner = inner; this.store = store; this.audit = audit; }
 
@@ -253,7 +253,7 @@ public final class RemoteGate implements Http.Handler {
         if (r.path.equals("/api/remote/logout")) { synchronized (sessions) { loadSess(); sessions.remove(token(r)); saveSess(); } log("віддалено: вихід"); return Http.Response.text(200, "ok"); }
         String cmd = r.path.equals("/api/cmd") ? r.param("c", "") : "";
         String key = cmd.equals("set") ? r.param("k", "") : "";
-        if (neverCmds.contains(cmd) || key.startsWith("x.remote") || key.startsWith("p.remote") || key.equals("x.lan") || key.equals("p.lan")) { log("віддалено: заборонено " + cmd + " " + key); return Http.Response.text(403, "not remotely"); }
+        if (neverCmds.contains(cmd) || key.startsWith("x.remote") || key.startsWith("p.remote") || key.startsWith("x.udp") || key.equals("x.lan") || key.equals("p.lan")) { log("віддалено: заборонено " + cmd + " " + key); return Http.Response.text(403, "not remotely"); }
         boolean tx = txPaths.contains(r.path) || txCmds.contains(cmd) || txKeys.contains(key);
         if (tx && !txAllowed()) { log("віддалено: відмова керування передачею " + r.path); return Http.Response.text(403, "tx not allowed remotely"); }
         if (tx || !r.method.equals("GET")) log("віддалено: " + r.method + " " + r.path + (r.query.isEmpty() ? "" : "?" + r.query));

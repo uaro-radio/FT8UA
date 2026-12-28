@@ -37,6 +37,9 @@ public final class Rx {
         this.to = to; this.from = from; this.extra = extra; this.modifier = mod; this.to2 = to2;
     }
 
+    /** 0.1.8 (№42): позивний не розібрано (хеш «<...>») — кликати нікого. */
+    static boolean unknown(String c) { return c == null || c.indexOf('<') >= 0 || c.indexOf("...") >= 0; }
+
     static String unhash(String c) { return c.length() > 2 && c.charAt(0) == '<' && c.charAt(c.length() - 1) == '>' && !c.equals("<...>") ? c.substring(1, c.length() - 1) : c; }
 
     private static String join(String[] w, int from) {

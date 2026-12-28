@@ -42,6 +42,7 @@ function noRst(x) {
   return !x || x == '-' || x == '—';
 }
 function logRow(q) {
+  if (document.body.classList.contains('compact')) return logRowC(q);
   var bc = bandCol(q.band),
     bcc = rdC(bc, cssV('--bg'), 0.15);
   var cn = (q.fl ? q.fl + ' ' : '') + (q.cn || '') + (q.obl ? ' · ' + q.obl : '');
@@ -136,6 +137,7 @@ function logDays(L) {
   return o.join('');
 }
 function logLoad() {
+  ologCheck();
   api('api/qsl', function (I) {
     $('lmb').style.display = I && I.qrzMail ? '' : 'none';
   });
@@ -366,4 +368,76 @@ function calOk() {
   close_();
   logPaint();
   logLoad();
+}
+
+/* П22 + П15 (тестери 30.11, 1.12): файл журналу прямо з «Журналу» — автокопія (де лежить, відкрити теку) і збереження копії */
+/* П16 (тестер 2.12): адреса ADI лише показаного (пошук і фільтр «Журналу»); '' — фільтра немає */
+function logPart() {
+  var q = ($('lq') && $('lq').value.trim()) || '';
+  if (!q && !logDay && !LF.cf && !LF.b && !LF.m) return '';
+  return 'api/log.adi?f=1&q=' + encodeURIComponent(q) + '&d=' + logDay + '&cf=' + LF.cf + '&b=' + encodeURIComponent(LF.b) + '&m=' + LF.m;
+}
+function openLogFile() {
+  api('api/cmd?c=logfile', function (r) {
+    if (!r) return;
+    var x =
+      (r.auto
+        ? T('Автокопія після кожного QSO') + (r.n >= 0 ? ' · ' + +r.n + ' QSO' : '') + ':<div style="font-family:monospace;margin:6px 0 10px;user-select:text">' + h(r.path) + '</div>'
+        : '<div style="margin-bottom:10px">' + T('Автокопію вимкнено (Опції → Журнал → «Автокопія журналу (ADI)»)') + '</div>') +
+      '<div class="nt">' + T('«Зберегти копію» — увесь журнал окремим файлом з датою й часом у назві: для QRZ, LoTW, eQSL, Clublog') + '</div>' +
+      (logPart() ? '<div class="nt">' + T('«Зберегти показане» — лише QSO за поточним пошуком і фільтром журналу') + '</div>' : '');
+    $('lfB').innerHTML = x;
+    $('lfA').innerHTML =
+      (r.auto && r.open ? '<button onclick="api(\'api/cmd?c=logreveal\',function(q){if(q&&!q.ok&&q.msg)toast(q.msg)})">' + T('Відкрити теку') + '</button>' : '') +
+      (logPart() ? '<button onclick="close_();location.href=logPart()">' + T('Зберегти показане') + '</button>' : '') +
+      '<button onclick="close_();location.href=\'api/log.adi\'">' + T('Зберегти копію') + '</button><button onclick="close_()">' + T('Закрити') + '</button>';
+    close_();
+    $('dLf').classList.add('on');
+  });
+}
+
+/* П24 (тестер 1.12): компактний журнал — рядок на QSO, як «Таблиця» у провіднику; дотик по рядку — редагування */
+function logRowC(q) {
+  var bc = bandCol(q.band),
+    bcc = rdC(bc, cssV('--bg'), 0.15),
+    ok = q.qsl || q.lotw,
+    rr = noRst(q.rcvd) ? '' : q.rcvd,
+    rs = noRst(q.sent) ? '' : q.sent;
+  var g = q.grid && q.grid.length >= 4 ? q.grid.substr(0, 6) + (q.km ? ' · ' + q.km + ' км' : '') : '';
+  return (
+    '<div class="lq lqc" onclick="if(!event.target.closest(\'button\'))logEdit(' + q.id + ')">' +
+    '<span class="tm">' + h(fmtT(q.time)) + '</span>' +
+    '<span class="cl">' + h(q.call) + '</span>' +
+    '<span class="cn">' + h((q.fl ? q.fl + ' ' : '') + (q.cn || '')) + '</span>' +
+    '<span class="bd" style="color:' + bcc + '">' + h((q.band || '').replace('m', ' м')) + '</span>' +
+    '<span class="md">' + h(q.mode || '') + '</span>' +
+    '<span class="gk">' + h(g) + '</span>' +
+    '<span class="rs">' + (rr || rs ? h((rr || '—') + ' / ' + (rs || '—')) : '') + '</span>' +
+    '<span class="st' + (ok ? ' ok' : '') + '" title="' + (ok ? 'підтверджено' : 'не підтверджено') + '">' + (ok ? '✓' : '·') + (q.mailed ? ' ✉' : '') + '</span>' +
+    '<button class="lbi" title="QSL" onclick="logQsl(' + q.id + ')">' + ic('card') + '</button>' +
+    '</div>'
+  );
+}
+
+/* П28 (тестер 1.12): журнал WSJT-X / JTDX на цьому ПК — запропонувати імпорт, щоб «вже працював» в «Ефірі» був правдивий. Раз за запуск */
+var OLOG = 0;
+function ologCheck() {
+  if (OLOG) return;
+  OLOG = 1;
+  api('api/cmd?c=olog', function (r) {
+    var b = $('ologB');
+    if (!r || !r.path || !b) return;
+    b.innerHTML =
+      '<div>' + h(T('Знайдено журнал') + ' ' + r.name + ': ' + r.n + ' QSO') + '<br><span class="nt">' +
+      h(T('Імпортуйте його, щоб в «Ефірі» було видно, з ким ви вже працювали')) + '</span></div>' +
+      '<button onclick="ologDo(1)">' + T('Імпортувати') + '</button><button onclick="ologDo(0)">' + T('Ні') + '</button>';
+    b.hidden = false;
+  });
+}
+function ologDo(imp) {
+  $('ologB').hidden = true;
+  api('api/cmd?c=' + (imp ? 'ologimp' : 'ologno'), function (r) {
+    if (r && r.msg) toast(r.msg);
+    if (imp && r && r.ok) setTimeout(impWatch, 2500);
+  });
 }

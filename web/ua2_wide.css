@@ -141,7 +141,7 @@ body.wide.voxw.dev #live.ok{
 /* 21.11 (автор, макет 2): Ефір і Виклик на ПК — рядок в один ряд, як таблиця; країни повністю, позначки — значками з підказкою */
 body.wide .m,body.wide .hdr{
   display:grid;
-  grid-template-columns:14px 28px 30px 40px minmax(0,1.35fr) minmax(0,1fr) 58px 54px;
+  grid-template-columns:calc(14px*var(--fz)) calc(28px*var(--fz)) calc(30px*var(--fz)) calc(40px*var(--fz)) minmax(0,1.35fr) minmax(0,1fr) calc(58px*var(--fz)) calc(54px*var(--fz)); /* №3: вузькі колонки — разом зі шрифтом */
   column-gap:4px;
   align-items:center;
 }
@@ -156,6 +156,9 @@ body.wide .hdr{
 body.wide .hdr span{
   width:auto!important;
   white-space:nowrap;
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis; /* №3: великий шрифт — «усього 28» не налазить на «Країни» */
 }
 body.wide .hdr span:nth-child(1){grid-column:1}
 body.wide .hdr span:nth-child(2){grid-column:2;text-align:right}
@@ -201,6 +204,7 @@ body.wide .m .ct .tg,body.wide .m .ct .hm{
 }
 body.wide .m .ct .tg::after{content:'★';font-size:calc(12px*var(--fz))}
 body.wide .m .ct .tg.tgnew::after{content:'✦'}
+body.wide .m .ct .tg.tgsq::after{content:'▦'}
 body.wide .m .ct .tg.dup::after{content:'✓'}
 body.wide .m .ct .tg.tgdim::after{content:'○'}
 body.wide .m .ct .tg.cdup::after{content:'↺'}
@@ -243,4 +247,14 @@ body.wide .m{
 body.wide .hdr span:first-child{ /* «Ц.»: підказка по кліку — більша зона (дизайн 0.1.3) */
   padding:6px 8px 6px 6px;
   margin:-6px -8px -6px -6px;
+}
+/* 30.11: «Відстань і азимут» — колонка ширша */
+body.wide.ad2 .m,body.wide.ad2 .hdr{grid-template-columns:calc(14px*var(--fz)) calc(28px*var(--fz)) calc(30px*var(--fz)) calc(40px*var(--fz)) minmax(0,1.35fr) minmax(0,1fr) calc(104px*var(--fz)) calc(54px*var(--fz))}
+/* П24: «Таблиця» — журнал однією колонкою (рядок на QSO на всю ширину), а не картками в кілька колонок */
+body.wide.compact #logB{
+  display:block;
+}
+body.wide.compact .lq.lqc{
+  grid-template-columns:70px 110px minmax(0,1fr) 60px 50px minmax(0,220px) 110px 28px 34px;
+  column-gap:14px;
 }

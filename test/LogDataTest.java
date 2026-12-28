@@ -107,6 +107,35 @@ public class LogDataTest {
         String dx = LogSum.dxcc(app);
         c("DXCC: зроблено 5 країн (Німеччина, Польща, Японія, США, Україна), підтверджено 2", dx.contains("\"worked\":5") && dx.contains("\"conf\":2"), dx);
         c("DXCC: діапазони від довшого (40 м перед 20 м)", dx.indexOf("\"40m\"") >= 0 && dx.indexOf("\"40m\"") < dx.indexOf("\"20m\""), dx);
+        // 1.12 (тестер, Windows 11): після імпорту ADIF з 8-значними / неточними локаторами «Загальний підсумок» писав «Журнал порожній» (NPE у Locator.center)
+        app.store.add(q("OH1AA", "KP20LE12", "FT8", "20m", "20261114", "100000", ""), 1L);
+        app.store.add(q("ES1AA", "KO29ZZ", "FT8", "20m", "20261114", "101500", ""), 1L);
+        String j8 = LogSum.json(app, false);
+        c("LogSum: 8-значний і неточний 6-значний локатор з ADIF — рахує, не падає", j8.contains("\"total\":8") && j8.contains("\"sq\":7"), j8.substring(0, Math.min(200, j8.length())));
+        // П26 (тестер 1.12): «новий квадрат» на діапазоні — з журналу (8-значний локатор → перші 4)
+        app.worked.refresh(true);
+        for (int k = 0; k < 50 && !app.worked.newGrid("KP21", "20m"); k++) Thread.sleep(100); // журнал прочитано у фоні
+        c("новий квадрат: KP20 на 20 м уже є — не новий", !app.worked.newGrid("KP20", "20m"), "");
+        c("новий квадрат: KP20 на 2 м, KP21 на 20 м — нові; не локатор — ні", app.worked.newGrid("KP20", "2m") && app.worked.newGrid("KP21AB", "20m") && !app.worked.newGrid("RR", "20m") && !app.worked.newGrid(null, "20m"), "");
+        QsoLog hl = new QsoLog(app);
+        app.set("hunt_new", "1");
+        c("«Полювання на нове: нові країни» — Фінляндія вже є (пропустити), Австралії немає (кликати)", hl.huntNew("OH2BB") && !hl.huntNew("VK2ABC") && hl.huntSkip("OH2BB"), "");
+        app.set("hunt_new", "0");
+        c("«Полювання на нове» вимкнено — нікого не пропускає", !hl.huntNew("OH2BB"), "");
+        // П28 (тестер 1.12): журнал WSJT-X на ПК — підказка імпорту; «Ні» — більше не питати; телефон — не шукати
+        File wl = File.createTempFile("wsjtx_log", ".adi");
+        java.nio.file.Files.write(wl.toPath(), "WSJT-X ADIF Export<eoh>\n<call:5>OH2BB <band:3>20m <mode:3>FT8 <qso_date:8>20261101 <time_on:6>100000 <eor>\n<call:6>VK2ABC <band:3>20m <mode:3>FT8 <qso_date:8>20261101 <time_on:6>101000 <EOR>\n".getBytes("UTF-8"));
+        System.setProperty("ft8ua.otherlog", wl.getAbsolutePath());
+        String dk = app.deviceKind;
+        app.deviceKind = "phone";
+        c("П28: телефон — журнал WSJT-X не шукаємо", !OtherLogs.json(app).contains("path"), "");
+        app.deviceKind = "pc";
+        String oj = OtherLogs.json(app);
+        c("П28: ПК — знайдено журнал WSJT-X, 2 QSO", oj.contains("\"name\":\"WSJT-X\"") && oj.contains("\"n\":2"), oj);
+        OtherLogs.act(app, false);
+        c("П28: «Ні» — більше не питає про цей файл", !OtherLogs.json(app).contains("path"), "");
+        app.deviceKind = dk; System.clearProperty("ft8ua.otherlog"); wl.delete();
+        app.db.exec("DELETE FROM qso WHERE call IN ('OH1AA', 'ES1AA')");
         c("bandM: 40m=40, 70cm=0.7, сміття=-1", LogSum.bandM("40m") == 40 && Math.abs(LogSum.bandM("70cm") - 0.7) < 1e-9 && LogSum.bandM("abc") == -1 && LogSum.bandM(null) == -1, "");
 
         // ---- DayStats
@@ -168,7 +197,7 @@ public class LogDataTest {
         AppOpts.set(app, "x.noreply", "0");
         c("«без відповіді»: 2 → 5 (мінімум), 0 — без межі", nr == 5 && app.qso.noReplyLimit == 0, nr + "/" + app.qso.noReplyLimit);
         AppOpts.set(app, "x.txband", "7");
-        c("tx_band: 7 → 2 (межа)", app.setting("tx_band", "").equals("2"), app.setting("tx_band", ""));
+        c("tx_band: 7 → 3 (межа; 29.11 додано «Своя»)", app.setting("tx_band", "").equals("3"), app.setting("tx_band", ""));
         c("p.out_bits 24 і p.out_rate 44100 — ні; 16/48000 — так", AppOpts.set(app, "p.out_bits", "24").contains("false") && AppOpts.set(app, "p.out_rate", "44100").contains("false")
                 && AppOpts.set(app, "p.out_bits", "16").contains("true") && AppOpts.set(app, "p.out_rate", "48000").contains("true"), "");
         c("p.qrz_pass / p.qrz_api через опції — не приймається (null)", AppOpts.set(app, "p.qrz_pass", "x") == null && AppOpts.set(app, "p.qrz_api", "x") == null

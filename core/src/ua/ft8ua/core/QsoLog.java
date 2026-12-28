@@ -17,7 +17,15 @@ final class QsoLog implements QsoEngine.Env {
 
     public long now() { return app.cycle.now(); }
     public boolean excluded(String call) { return app.block().blocked(call); }
-    public boolean huntSkip(String call) { return app.block().huntSkip(call); }
+    public boolean huntSkip(String call) { return app.block().huntSkip(call) || huntNew(call); }
+    /** 22.11 п.1, П26 (тестери): «Полювання на нове» без списку — 1 нові країни, 2 + нові на діапазоні, 3 + нові квадрати на діапазоні. true — пропустити. */
+    boolean huntNew(String call) {
+        int k = (int) App.num(app.setting("hunt_new", "0"), 0);
+        if (k <= 0 || call == null) return false;
+        String c = bare(call), b = meters(), t = app.worked.tag(c, b);
+        boolean nk = "нова країна".equals(t), nb = nk || "нова на діапазоні".equals(t);
+        return k == 1 ? !nk : k == 2 ? !nb : !(nb || app.worked.newGrid(gridOf(c), b));
+    }
     public boolean contHidden(String call) {
         java.util.Set<String> hc = app.hiddenCont();
         if (hc.isEmpty()) return false;
@@ -58,6 +66,7 @@ final class QsoLog implements QsoEngine.Env {
         app.logGuard.backupSoon();
         try { List<Object[]> li = app.db.query("SELECT id FROM qso WHERE uuid = ?", x.uuid); /* огляд 19.11 Д4q: за uuid, а не max(id) — імпорт паралельно не підмінить */ if (!li.isEmpty() && li.get(0)[0] != null) app.qrz.onQso(((Number) li.get(0)[0]).longValue()); } catch (Throwable e) { Report.err("QRZ: нове QSO", e); }
         Report.ev("QSO записано: " + x.call + " " + x.band + " " + q.mode + " " + x.rstSent + "/" + x.rstRcvd + (TestAir.MARK.equals(x.comment) ? " (ТЕСТ)" : ""));
+        try { app.udp.logged(q, x); } catch (Throwable e) { Report.err("UDP: QSO", e); } // П34: логерам
         synchronized (app.recent) { app.recent.put(q.call + "|" + q.band + "|" + q.mode, q.end); }
         app.qsoSeq++; app.logSeq++; // logSeq — лише нове QSO (видалення й правка журналу — не «записано»)
     }

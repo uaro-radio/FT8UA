@@ -18,5 +18,5 @@ usesFramework:
   tag: null
 version: 2.9.3
 versionInfo:
-  versionCode: '260'
-  versionName: '0.1.7'
+  versionCode: '263'
+  versionName: '0.1.8'

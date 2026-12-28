@@ -294,29 +294,33 @@ function rigTest(b, c, l) {
   );
 }
 var TUNE = null;
+// П31 (2.12): кнопка «Тон» є й на головному екрані — там Опції ще можуть бути не завантажені (OPT = null)
 function tuneOpen() {
+  if (OPT) return tuneGo();
+  api('api/opts', function (o) {
+    if (o && o.sections) OPT = o;
+    tuneGo();
+  });
+}
+function tuneGo() {
   api('api/cmd?c=tune&v=1', function (r) {
     if (!r || !r.ok) {
       if (r && r.msg) toast(r.msg);
       return;
     }
-    var vox = false;
+    var vox = false,
+      ptt = false;
     try {
       OPT.sections.forEach(function (s) {
         s.items.forEach(function (i) {
+          if (i.k === 'w.ptt') ptt = true;
           if (i.k === 'w.ptt' && i.v === 'VOX') vox = true;
         });
       });
     } catch (e) {}
     TUNE = {
       end: Date.now() + 10000,
-      vox:
-        vox ||
-        !OPT.sections.some(function (s) {
-          return s.items.some(function (i) {
-            return i.k === 'w.ptt';
-          });
-        })
+      vox: vox || !ptt
     };
     $('tuH').textContent = 'Несуча ' + Math.round(S.txhz || 0) + ' Гц';
     $('dTune').classList.add('on');
@@ -436,7 +440,7 @@ function optItem(it, si, ii) {
       '</div>'
     );
   if (it.ty === 'rg')
-    return '<div class="oc nr"><div class="t">' + h(it.t) + '</div>' + rgOpts(it.k, it.v, it.o || []) + ibH(it) + '</div>';
+    return '<div class="oc nr' + (it.h ? ' hh' : '') + '"><div class="t">' + h(it.t) + '</div>' + rgOpts(it.k, it.v, it.o || []) + ibH(it) + hn + '</div>'; // hn — порада під рядком (VOX без моделі)
   if (it.ty === 'cb')
     return (
       '<div class="oc nr"><div class="t" style="min-width:0">CI-V</div><input style="width:62px" value="' +

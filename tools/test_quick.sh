@@ -43,6 +43,7 @@ if grep -rnE "\) ->|\(\) ->|[a-z] -> |[A-Za-z]::[a-z]" "$V/core/src" "$V/android
 step "Розмір ядра: файл ≤ 600 рядків, метод ≤ 120 (поточні великі — стеля tools/size_gate.txt, декодер — поза воротами)"
 python3 "$V/tools/size_gate.py" || bad "завеликий файл або метод ядра (tools/size_gate.py)"
 node "$V/tools/web_gate.js" || bad "екран: JS не розбирається або мінімізовані рядки (tools/web_gate.js)"
+node "$V/test/ui/l10n_msgs.js" || bad "англійською лишились українські повідомлення (test/ui/l10n_msgs.js)"
 
 step "Попередження компілятора: javac -Xlint:all без -nowarn, поріг tools/lint_max.txt (мета 0)"
 bash "$V/tools/lint_gate.sh" || bad "нові попередження компілятора (tools/lint_gate.sh --list)"
@@ -94,14 +95,17 @@ run "РЕТРАНСЛЯТОР" RelayLoginTest
 run "ЛІМІТИ" RelayRateTest
 run "МЕРЕЖА І ВХОДИ" ua.ft8ua.core.NetRobustTest
 run "АВТООНОВЛЕННЯ" ua.ft8ua.core.UpdateTest
+run "ВОДОСПАД" ua.ft8ua.core.WaterfallTest
 run "ЗВІТ-АРХІВ" ua.ft8ua.core.ReportTest "$V"
 run "ПОТОКИ" ua.ft8ua.core.ThreadsTest
 run "РІШЕННЯ АВТОРА" ua.ft8ua.core.AuthorDecisionsTest
+run "UDP-ОБМІН" ua.ft8ua.core.UdpLinkTest  # П34: обмін з логерами
 run "QRZ FETCH" ua.ft8ua.core.QrzFetchTest
 
 if [ "${1:-}" != "--no-ui" ]; then
   step "Екран на знімку справжніх даних (телефон 384 px і ПК 1400 px): вміст, не лише «без помилок»"
   (cd "$V/test/ui" && timeout 300 node realdata.js 2>&1 | grep -E "FAIL|СПРАВЖНІ"; exit ${PIPESTATUS[0]}) || bad "realdata.js"
+  (cd "$V/test/ui" && d=$(mktemp -d) && timeout 120 node shots018.js "$d" 2>&1 | grep -E "ЗНІМКИ"; r=${PIPESTATUS[0]}; rm -rf "$d"; exit $r) || bad "shots018.js"  # 0.1.8: таблиця журналу, підказка WSJT-X, «Файл журналу»
   step "Чужий текст (ефір, журнал, PSK, QRZ) не виконується: шкідливі рядки в знімку даних, обидва розміри"
   (cd "$V/test/ui" && timeout 300 node xss.js 2>&1 | grep -E "FAIL|XSS"; exit ${PIPESTATUS[0]}) || bad "xss.js"
   step "К1: станції на спільному домені ретранслятора ізольовані (сесія в шляху, справжній Chromium)"

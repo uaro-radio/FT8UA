@@ -115,7 +115,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
     /** Оболонка вміє сама зберегти файл і відкрити Telegram (Windows). */
     public interface Sharer { String share(String name, byte[] data); }
     /** Збереження файлу в «Завантаження/FT8UA» (Android, ПК — тека Downloads користувача); name — файл або «ПІДТЕКА/файл» (одна підтека, див. subDir): автокопія журналу — «<ПОЗИВНИЙ>/ft8ua_log.adi». Повертає, куди збережено, або null. */
-    public interface Files { String save(String name, byte[] data); /** Прочитати свій файл з тієї ж теки; null — немає. */ default byte[] load(String name) { return null; } }
+    public interface Files { String save(String name, byte[] data); /** Прочитати свій файл з тієї ж теки; null — немає. */ default byte[] load(String name) { return null; } /** П22: показати файл у теці (ПК) або відкрити «Завантаження» (Android); "" — гаразд, інакше причина. */ default String reveal(String name) { return "Не вдалося відкрити теку"; } default boolean canReveal() { return false; } }
     /** Підтека з імені «ПІДТЕКА/файл» для Files: лише літери, цифри, «-», «_» (інакше "" — сама тека FT8UA). */
     public static String subDir(String name) { int k = name == null ? -1 : name.indexOf('/'); String d = k <= 0 ? "" : name.substring(0, k); return d.matches("[A-Za-z0-9_-]{1,20}") && name.indexOf('/', k + 1) < 0 ? d : ""; }
     /** Картинки (підсумки, QSL): у Галерею «Pictures/FT8UA» (Android) або «Зображення\\FT8UA» (Windows); share — ще й надіслати. Повертає повідомлення. */
@@ -184,7 +184,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
         station.raw = wavRec;
         station.filter = new Station.Filter() { public List<Rx> keep(List<Rx> l) { return ClockFix.plausible(App.this, l); } }; // В4: до c.all — і для автомата QSO
         station.events = new Station.Events() {
-            public void decoded(long slot, List<Rx> fresh, List<Rx> all, boolean full, long ms) { if (full) { txf.lastDecSlot = slot; decMs = ms; clk.air(all); pskSpots(slot, all); dayStats.onDecoded(all); } onDecoded(slot, fresh, full); }
+            public void decoded(long slot, List<Rx> fresh, List<Rx> all, boolean full, long ms) { if (full) { txf.lastDecSlot = slot; decMs = ms; clk.air(all); pskSpots(slot, all); dayStats.onDecoded(all); } onDecoded(slot, fresh, full); try { udp.decoded(slot, fresh); } catch (Throwable e) { Report.err("UDP: розшифровки", e); } }
             public void tx(String text, boolean on) { if (on && lamp.voxOk()) voxCheck.onTx(cycle.startOf(cycle.now()), qso.band, text); Report.ev((on ? "TX " : "TX стоп ") + text); if (on && !"TUNE".equals(text)) { txAt = System.currentTimeMillis(); guards.txHints(); } if (on && !"TUNE".equals(text)) dayStats.onCalled(text); if (on && !"TUNE".equals(text)) addMine(new Rx(text, 0, 0, qso.txHz, cycle.seq(cycle.now()), qso.band, false), cycle.startOf(cycle.now())); }
         };
     }
@@ -360,7 +360,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
             lastRow = now - lastRow > 1000 ? now : lastRow + Waterfall.MS_PER_ROW;
             wf.row(now);
         }
-        if (now - lastQrzTick >= 1000) { lastQrzTick = now; try { guards.apLimits(); } catch (Throwable ignored) { } try { guards.meterTick(); } catch (Throwable ignored) { } try { guards.catGuard(); } catch (Throwable ignored) { } try { guards.audioGuard(); } catch (Throwable ignored) { } try { guards.txLimit(); } catch (Throwable ignored) { } try { txf.tick(); } catch (Throwable ignored) { } try { guards.catProbe(); } catch (Throwable ignored) { } try { guards.idleOff(); } catch (Throwable ignored) { } try { voxCheck.tick(); } catch (Throwable ignored) { } if (lgAt > 0 && System.currentTimeMillis() > lgAt) { lgAt = 0; Bg.start(new Runnable() { public void run() { try { logGuard.check(); } catch (Throwable ignored) { } } }, "ft8ua-logguard"); } try { qrz.tick(System.currentTimeMillis()); } catch (Throwable ignored) { } if (++remoteTick % 5 == 0) try { remote.apply(); } catch (Throwable ignored) { } try { TestLog.tick(this, System.currentTimeMillis()); } catch (Throwable ignored) { } if (remoteTick == 3) { CrashBox.onStart(this); CtyUpdate.start(this); CacheClean.auto(this); updater.autoStart(); } if (station.transmitting()) lastTxSeen = now; if (remoteTick % 60 == 7 && now - lastTxSeen < 30 * 60000L && !dev.active()) try { pskHeard.refresh(); } catch (Throwable ignored) { } // «Приймав N тому» свіже, поки працюємо на передачу (PSK сам не частіше 5 хв)
+        if (now - lastQrzTick >= 1000) { lastQrzTick = now; try { AirView.tick(this); } catch (Throwable ignored) { } try { guards.apLimits(); } catch (Throwable ignored) { } try { guards.meterTick(); } catch (Throwable ignored) { } try { guards.catGuard(); } catch (Throwable ignored) { } try { guards.audioGuard(); } catch (Throwable ignored) { } try { guards.txLimit(); } catch (Throwable ignored) { } try { txf.tick(); } catch (Throwable ignored) { } try { guards.catProbe(); } catch (Throwable ignored) { } try { guards.idleOff(); } catch (Throwable ignored) { } try { voxCheck.tick(); } catch (Throwable ignored) { } if (lgAt > 0 && System.currentTimeMillis() > lgAt) { lgAt = 0; Bg.start(new Runnable() { public void run() { try { logGuard.check(); } catch (Throwable ignored) { } } }, "ft8ua-logguard"); } try { qrz.tick(System.currentTimeMillis()); } catch (Throwable ignored) { } try { udp.tick(); } catch (Throwable e) { Report.err("UDP", e); } if (++remoteTick % 5 == 0) try { remote.apply(); } catch (Throwable ignored) { } try { TestLog.tick(this, System.currentTimeMillis()); } catch (Throwable ignored) { } if (remoteTick == 3) { CrashBox.onStart(this); CtyUpdate.start(this); CacheClean.auto(this); updater.autoStart(); } if (station.transmitting()) lastTxSeen = now; if (remoteTick % 60 == 7 && now - lastTxSeen < 30 * 60000L && !dev.active()) try { pskHeard.refresh(); } catch (Throwable ignored) { } // «Приймав N тому» свіже, поки працюємо на передачу (PSK сам не частіше 5 хв)
             if (System.currentTimeMillis() >= ntpNext && !station.transmitting()) { ntpNext = System.currentTimeMillis() + 30 * 60 * 1000L; if (!"0".equals(setting("ntp_auto", "1"))) { Bg.start(new Runnable() { public void run() { String m = syncTime(); if (m.startsWith("Не вдалося")) ntpNext = System.currentTimeMillis() + 5 * 60 * 1000L; } }, "ft8ua-sntp-auto"); } }
             if (pf instanceof Gps && System.currentTimeMillis() >= gpsNext) { gpsNext = System.currentTimeMillis() + 30 * 60 * 1000L; if (!"0".equals(setting("gps_time_auto", "1")) && System.currentTimeMillis() - (long) num(setting("ntp_at", "0"), 0) > 2 * 3600 * 1000L) clk.gpsSync(true); /* GPS — лише коли інтернет-часу давно немає (точніший) */ } }
     }
@@ -413,7 +413,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
             if (!qso.isMe(r.to) && !qso.isMe(r.from) && followed(r) && !block().blocked(r.from)) addMine(r, slot); // 1.0: повідомлення відстежуваних позивних — у «Виклику»
             if (qso.isMe(r.to)) { addMine(r, slot); if (!called) { called = true; lastCaller = r.from; if (pf instanceof Alerts && !"0".equals(setting("phone_alerts", "1"))) try { ((Alerts) pf).called(r.from, r.snr, r.text); } catch (Throwable e) { Report.err("сповіщення: кличуть", e); } } }
         }
-        if (called) callSeq++;
+        if (called) callSeq++; MapCall.check(this, fresh); // П30
     }
 
     /** Очистити списки ефіру й «Виклику». */
@@ -441,7 +441,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
 
     /** Зупинити передачу й АВТО: команди stop/rx, «Стоп TX» у шторці, обрив зв'язку з сайтом (К3, В1). Без монітора app (К4, В9): спершу TX, потім база. */
     public void stopAll() {
-        qso.autopilot = false;
+        qso.autopilot = false; qso.pendCall = ""; // П30: «Стоп» скасовує й очікуваний виклик з карти
         qso.setActivated(false);
         station.stopTx();
         set("autopilot", "0");
@@ -512,7 +512,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
     final HeardWeak heardWeak = new HeardWeak(this);
     final VoxCheck voxCheck = new VoxCheck(this);
     final Qrz qrz = new Qrz(this);
-    final Session session = new Session(this);
+    final Session session = new Session(this); final UdpLink udp = new UdpLink(this); // П34: обмін з логерами
 
     /** 21.11 (автор, 2а): ключ власника на цей запуск — лише екрану програми (UiKey). */
     final String uiKey; public String ownerKey() { return uiKey; }
@@ -594,7 +594,7 @@ public final class App implements Http.Handler, ua.ft8ua.core.web.LocalServer.Ow
 
     static String s(Object o) { return o == null ? "" : String.valueOf(o); }
 
-    public void close() { station.close(); List<Thread> left = Bg.stopAll(800); if (!left.isEmpty()) Report.ev("Вихід: не зупинились потоки " + left); } // K4: усі фонові потоки ядра
+    public void close() { try { udp.close(); } catch (Throwable e) { Report.err("UDP: вихід", e); } station.close(); List<Thread> left = Bg.stopAll(800); if (!left.isEmpty()) Report.ev("Вихід: не зупинились потоки " + left); } // K4: усі фонові потоки ядра
 
     static byte[] utf8(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 }

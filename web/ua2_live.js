@@ -296,28 +296,57 @@ function impWatch() {
     } else toast('Імпорт: ' + S.impPct + '%');
   }, 1500);
 }
-// лінія циклу — CSS-анімація на цикл кроком 1 с (17.11). Плавна (linear) на телефоні тримала ~1 ядро:
+// лінія циклу — крок 1 с (17.11). Плавна (linear) на телефоні тримала ~1 ядро:
 // WebView перемальовує кожен кадр (S24: 103 % ядра проти 29 % з кроком 1 с і ~20 % без смужки).
-// JS лише ставить фазу; перезапуск — коли змінився слот або годинник з'їхав > 250 мс.
+// Положення ставить таймер на межі кроку прямо від годинника станції (не CSS-анімація з від'ємною затримкою: коли смужка
+// ховалась — display:none при перемиканні вкладок, — браузер скасовував анімацію, а після показу запускав її з тією самою
+// затримкою, тобто зі старою фазою; смужка відставала на час, поки була схована).
+// Колір — за слотом, а не за PTT: слот передачі червоний від 0 до 100 %, а не лише поки звучить сигнал
+// (FT8 ~12,6 с з 15, FT4 ~5 с з 7,5 — далі смужка ставала синьою ще до кінця слоту).
+var CYC = { off: null, slot: 0, txN: null, n: null, pred: false, t: 0 };
 function cycSync() {
   try {
     if (!S || !S.utc || !S.slot) return;
-    var off = S.utc - (S._at || Date.now()),
-      c = cycSync;
-    if (c.slot === S.slot && (Math.abs(off - c.off) < 250 || S._rtt > 1500)) return; // Н5: повільна відповідь (сайт) — оцінка неточна, лишаємо попередню
-    c.slot = S.slot;
-    c.off = off;
-    var ph = (((Date.now() + off) % S.slot) + S.slot) % S.slot;
-    ['cycA', 'cycC'].forEach(function (id) {
-      var e = $(id),
-        i = e && e.querySelector('i');
-      if (!i) return;
-      i.style.animation = 'none';
-      void i.offsetWidth; // примусово скинути анімацію
-      i.style.animation = 'cycRun ' + S.slot + 'ms steps(' + Math.max(1, Math.round(S.slot / 1000)) + ') -' + Math.round(ph) + 'ms infinite';
-    });
+    var off = S.utc - (S._at || Date.now());
+    if (CYC.off === null || CYC.slot !== S.slot || (Math.abs(off - CYC.off) >= 250 && !(S._rtt > 1500))) { // Н5: повільна відповідь (сайт) — оцінка неточна, лишаємо попередню
+      CYC.off = off;
+      CYC.slot = S.slot;
+    }
+    if (S.tx) CYC.txN = Math.floor((Date.now() + CYC.off) / CYC.slot); // PTT у цьому слоті — слот червоний до кінця
+    cycDraw();
   } catch (e) {}
 }
+function cycDraw() {
+  if (typeof CYC === 'undefined' || !CYC.slot) return; // ще не було відповіді стану
+  clearTimeout(CYC.t);
+  var now = Date.now() + CYC.off,
+    n = Math.floor(now / CYC.slot),
+    ph = now - n * CYC.slot,
+    st = Math.max(1, Math.round(CYC.slot / 1000)), // кроків на слот: FT8 — 15 по 1 с, FT4 — 8 по ~0,94 с
+    sm = CYC.slot / st,
+    k = Math.min(st - 1, Math.floor(ph / sm)),
+    tx;
+  if (CYC.n !== n) { // новий слот: «це слот передачі» (TX увімкнено і парність слоту = S.seq) — фіксуємо на початку; TX, увімкнений посеред слоту, вже початий слот не фарбує
+    CYC.n = n;
+    CYC.pred = !!(S && S.act && S.seq != null && n % 2 === +S.seq);
+  }
+  tx = !!((CYC.pred && S.act) || CYC.txN === n); // TX вимкнули до початку сигналу — синій; PTT у цьому слоті — червоний до кінця
+  var x = 'translateX(' + ((k / st) * 100 - 100).toFixed(3) + '%)';
+  ['cycA', 'cycC'].forEach(function (id) {
+    var e = $(id),
+      i = e && e.querySelector('i');
+    if (!i) return;
+    if (i._x !== x) {
+      i.style.transform = x;
+      i._x = x;
+    }
+    e.classList.toggle('tx', tx);
+  });
+  CYC.t = setTimeout(cycDraw, (k + 1) * sm - ph + 15); // наступна межа кроку
+}
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) cycDraw(); // фонова вкладка: таймери пригальмовані — при поверненні одразу правильна фаза
+});
 var lgShown = 0;
 var noteSeen = -1,
   PLB = 0,
@@ -480,8 +509,20 @@ function openSteps() {
       .map(function (x) {
         return '<div class="bi' + (x.cur ? ' cur' : '') + "\" onclick=\"cmd('fn','&o=" + +x.o + '\');close_()">' + h(x.m) + '</div>';
       })
-      .join('') || '—';
+      .join('') + '<div class="bi" onclick="callByHand()">' + h(T('Позивний вручну…')) + '</div>'; // 0.1.8 (№53)
   $('dSteps').classList.add('on');
+}
+// 0.1.8 (№53, тестер): покликати позивний, якого немає в списку (напр. почув на PSK Reporter) — виклик, щойно станцію буде чути (callwait, до 10 хв)
+function callByHand() {
+  txAsk(T('Позивний вручну'), T('Виклик почнеться, щойно станцію буде чути (до 10 хв)'), '', 'UT0XXX', function (v) {
+    v = (v || '').trim().toUpperCase();
+    if (!/^[A-Z0-9/]{3,}$/.test(v)) return toast(T('Помилка: позивний'));
+    close_();
+    api('api/cmd?c=callwait&call=' + encodeURIComponent(v), function (r) {
+      toast((r && r.msg) || '');
+      poll();
+    });
+  });
 }
 // водоспад
 var wf = $('wf'),
@@ -607,7 +648,7 @@ function wfTap(e) {
   });
 } // 1.0: торкнутися спектра/водоспаду — частота передачі
 setTimeout(function () {
-  ['spc', 'wf'].forEach(function (id) {
+  ['spc', 'wf', 'wfa'].forEach(function (id) {
     var c = $(id);
     if (c && !c._tap) {
       c._tap = 1;
@@ -615,8 +656,60 @@ setTimeout(function () {
     }
   });
 }, 0);
+/* 30.11 (тестер PapaKosta; автор): водоспад смугою в «Ефірі» — ті самі рядки api/spec, своє полотно й свій рівень тла */
+var WFLA = null;
+var WFAT = 0;
+function wfaRows(c, rows, rt, sl) {
+  var g = c.getContext('2d'),
+    cw = Math.round(c.clientWidth * (window.devicePixelRatio || 1)); // №22 (тестер): ширина в пікселях екрана — при масштабі Windows 125–150 % сигнали не розмиті й не «роздуті»
+  if (c.width !== cw || c.height !== c.clientHeight) {
+    c.width = cw;
+    c.height = c.clientHeight;
+    var p0 = pal[17];
+    g.fillStyle = 'rgb(' + p0[0] + ',' + p0[1] + ',' + p0[2] + ')';
+    g.fillRect(0, 0, c.width, c.height);
+  }
+  var W = c.width;
+  if (!W || !c.height) return;
+  rows.forEach(function (b64, ri) {
+    var s = atob(b64),
+      a = [];
+    for (var i = 0; i < s.length; i += 4) a.push(s.charCodeAt(i));
+    a.sort(function (p, q) {
+      return p - q;
+    });
+    if (!a.length || a[a.length - 1] - a[0] < 3) return; // рядки без звуку — як у «Спектрі»
+    var fl = a[Math.floor(a.length * 0.3)];
+    WFLA = WFLA == null ? fl : WFLA * 0.95 + fl * 0.05;
+    g.drawImage(c, 0, 1);
+    var t = rt && rt[ri],
+      edge = t && sl && WFAT && Math.floor(t / sl) !== Math.floor(WFAT / sl); // П13 (тестер 30.11): перший рядок нового циклу — світліша лінія
+    if (t) WFAT = t;
+    var img = g.createImageData(W, 1);
+    for (var x = 0; x < W; x++) {
+      var v = wfPx(s, x, W) - WFLA,
+        p = pal[Math.max(0, Math.min(255, Math.round((v + 2) * 8.5)))],
+        k = edge ? 0.45 : 0;
+      img.data[x * 4] = p[0] + (255 - p[0]) * k;
+      img.data[x * 4 + 1] = p[1] + (255 - p[1]) * k;
+      img.data[x * 4 + 2] = p[2] + (255 - p[2]) * k;
+      img.data[x * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  });
+}
+/* 30.11: смуг більше, ніж точок (висока деталізація, вузьке вікно) — найсильніша з тих, що лягли в точку: вузький сигнал не губиться */
+function wfPx(s, x, W) {
+  var a = Math.floor((x * s.length) / W),
+    b = Math.floor(((x + 1) * s.length) / W),
+    m = s.charCodeAt(a);
+  for (var i = a + 1; i < b; i++) if (s.charCodeAt(i) > m) m = s.charCodeAt(i);
+  return m;
+}
 function wfPoll() {
-  if (cur != 'spec') return;
+  var wa = $('wfa'),
+    aOn = !!(wa && S.wfa && wa.clientWidth);
+  if (cur != 'spec' && !aOn) return;
   if (WFB && Date.now() - WFB < 3000) return;
   WFB = Date.now();
   api('api/spec?since=' + wseq, function (r) {
@@ -626,8 +719,14 @@ function wfPoll() {
       wseq = 0; /* програму перезапущено (лічильник рядків знову з 0) — наступний запит з початку, інакше водоспад стоїть, доки новий лічильник не дожене старий */
       return;
     }
-    if (wf.width !== wf.clientWidth || wf.height !== wf.clientHeight) {
-      wf.width = wf.clientWidth;
+    if (aOn) wfaRows(wa, r.rows || [], r.rt, r.sl);
+    if (cur != 'spec' || !wf.clientWidth) { // «Спектр» сховано — його полотно не чіпаємо (інакше воно стирається)
+      if (r.seq != null) wseq = r.seq;
+      return;
+    }
+    var wcw = Math.round(wf.clientWidth * (window.devicePixelRatio || 1)); // №22: як у «Ефірі»
+    if (wf.width !== wcw || wf.height !== wf.clientHeight) {
+      wf.width = wcw;
       wf.height = wf.clientHeight;
       /* 14.11: порожнє поле — кольором тла шуму (як у WSJT-X), а не чорним */
       var p0 = pal[17];
@@ -653,8 +752,7 @@ function wfPoll() {
       var fl = a[Math.floor(a.length * 0.3)];
       WFL = WFL == null ? fl : WFL * 0.95 + fl * 0.05; // 14.11: рівень тла — плавніше, без «плавання» кольорів
       for (var x = 0; x < W; x++) {
-        var k = Math.floor((x * s.length) / W),
-          v = s.charCodeAt(k) - WFL,
+        var v = wfPx(s, x, W) - WFL,
           c = Math.max(0, Math.min(255, Math.round((v + 2) * 8.5)));
         var p = pal[c];
         img.data[x * 4] = p[0];

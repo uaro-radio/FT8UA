@@ -15,6 +15,7 @@ final class AppOpts {
     static final String[] CQ_MODS = {"", "DX", "POTA", "SOTA", "WWFF", "EU", "NA", "SA", "AS", "AF", "OC", "TEST"};
     static final int[] NR_VALS = {5, 10, 20, 0};
     static final String[] NR_LABELS = {"Після 5 викликів (типово)", "Після 10 викликів", "Після 20 викликів", "Не переходити"};
+    static final String VOX_TIP = "Якщо не знаєте — лишіть VOX: передачу вмикає звук програми, кабель CAT не потрібен";
     static final String[] PTT = {"CAT", "RTS", "DTR", "VOX"};
     /** Континенти для фільтра «Ефіру». */
     static final String[] CONTS = {"EU", "AS", "AF", "NA", "SA", "OC", "AN"};
@@ -160,21 +161,18 @@ final class AppOpts {
         j.item("b", "x.ntpauto", "Час з інтернету автоматично", "Після запуску і кожні 30 хв (SNTP), без прав адміністратора").v(!"0".equals(app.setting("ntp_auto", "1"))).end();
         j.item("b", "x.airclk", "Підправляти годинник за ефіром", "Якщо в більшості станцій два цикли поспіль однаковий зсув Δt від 0,25 с, програма підправляє годинник (затримка звуку пристрою). Синхронізація з інтернетом чи GPS цю поправку не скидає.")
                 .v("1".equals(app.setting("clock_air_auto", "1"))).end();
-        // ---- Трансивер (1.0: Керування · CI-V/Бод · Трансивер · Затр. PTT · Тривоги · Тест CAT/PTT · Тон)
+        // ---- Трансивер (Керування · Трансивер · Порт · CI-V/Бод · Затр. PTT · Тривоги · Тест CAT/PTT · Тон)
         j.sec("rig", "Трансивер", "Модель, PTT, тест CAT і PTT");
         if (dv != null) {
             String ptt = app.setting("desk.ptt", "VOX");
-            j.item("rg", "w.ptt", "Керування", null).v(ptt).opts(new String[]{"VOX", "CAT", "RTS", "DTR"}, new String[]{"VOX", "CAT", "RTS", "DTR"}).f("hl", HELP.get("controlMode")).end();
             Rigs.Rig rg = Rigs.byName(app.setting("desk.rig", ""));
-            String civ = Integer.toHexString(app.rigCiv(rg)).toUpperCase(Locale.ROOT);
-            j.item("cb", "w.civ", "CI-V", null).v(civ.length() < 2 ? "0" + civ : civ).f("v2", String.valueOf(app.rigBaud(rg))).f("hl", HELP.get("civ")).end();
-            if (Rigs.rtsHandshake(rg) && !"RTS".equals(ptt)) j.item("b", "w.rts", "Тримати RTS", "Для трансиверів, які приймають CAT лише з піднятою лінією RTS (меню «CAT RTS»). Не вмикайте, якщо інтерфейс вмикає передачу лінією RTS: трансивер одразу стане на передачу").v("1".equals(app.setting("desk.rts", "0"))).end();
+            j.item("rg", "w.ptt", "Керування", "VOX".equals(ptt) && rg == null ? VOX_TIP : null).v(ptt).opts(new String[]{"VOX", "CAT", "RTS", "DTR"}, new String[]{"VOX", "CAT", "RTS", "DTR"}).f("hl", HELP.get("controlMode")).end();
             List<String> names = new ArrayList<String>(Arrays.asList(""));
-            for (Rigs.Rig r : Rigs.all()) if (!r.network() || r.set == ua.ft8ua.core.cat.Cat.RIGCTLD || r.set == ua.ft8ua.core.cat.Cat.OMNIRIG && Commands.hasBridge(dv, r.set)) names.add(r.name); // 29.11: rigctld — на всіх платформах (адреса нижче); OmniRig — лише якщо встановлено (Windows)
+            for (Rigs.Rig r : Rigs.all()) if (!r.network() || r.set == ua.ft8ua.core.cat.Cat.RIGCTLD || r.set == ua.ft8ua.core.cat.Cat.OMNIRIG) names.add(r.name); // 29.11: rigctld — на всіх платформах (адреса нижче); 1.12 (тестери): OmniRig — завжди в списку, без нього — пояснення
             String[] lab = names.toArray(new String[0]);
             lab[0] = "Немає";
             j.item("s", "w.rig", "Трансивер", null).v(app.setting("desk.rig", "")).opts(names.toArray(new String[0]), lab).f("row", "1").f("hl", HELP.get("rig")).end(); Commands.rigctlItem(j, app, rg);
-            if (!"VOX".equals(ptt) || !app.setting("desk.rig", "").isEmpty()) {
+            { // 1.12 (тестер): Порт видно завжди (і при VOX), порядок Трансивер → Порт → CI-V/Бод; CI-V/Бод — лише з моделлю або CAT
                 List<String> ports = new ArrayList<String>(dv.serialPorts());
                 String cp = app.setting("desk.port", "");
                 if (!cp.isEmpty() && !ports.contains(cp)) ports.add(0, cp);
@@ -183,9 +181,12 @@ final class AppOpts {
                 pl[0] = "Не вибрано";
                 j.item("s", "w.port", "Порт", null).v(cp).opts(ports.toArray(new String[0]), pl).f("row", "1").f("hl", HELP.get("port")).end();
             }
+            String civ = Integer.toHexString(app.rigCiv(rg)).toUpperCase(Locale.ROOT);
+            if (rg != null || "CAT".equals(ptt)) j.item("cb", "w.civ", "CI-V", null).v(civ.length() < 2 ? "0" + civ : civ).f("v2", String.valueOf(app.rigBaud(rg))).f("hl", HELP.get("civ")).end();
+            Commands.rigModeItems(j, app, rg, ptt); // 0.1.8 (№40): «Не змінювати режим», «Тримати RTS»
         }
         j.item("n", "x.pttdelay", "Затр. PTT", null).v(app.station.pttDelayMs + " мс").f("hl", HELP.get("pttdelay")).end();
-        if (dv != null) {
+        if (dv != null && !("VOX".equals(app.setting("desk.ptt", "VOX")) && Rigs.byName(app.setting("desk.rig", "")) == null)) { // 2.12 (№12): VOX без моделі — без Тривог і тесту CAT, порада VOX_TIP
             j.item("al", "p.swr_alarm", "Тривоги", null).v(!"0".equals(app.setting("swr_alarm", "1"))).f("v2", "0".equals(app.setting("alc_alarm", "1")) ? "0" : "1").f("hl", HELP.get("alarm")).end();
             j.item("rt", "", "Перевірка трансивера", null).end();
         }
@@ -199,7 +200,7 @@ final class AppOpts {
         j.item("s", "x.slot", "Слот передачі", "Слот 1 — парні 15-секундні цикли, слот 2 — непарні. Коли ви кличете станцію, слот вибирається сам.").v(String.valueOf(q.mySeq())).opts(new String[]{"0", "1"}, new String[]{"1", "2"}).end();
         j.item("s", "x.txband", "Смуга передачі трансивера", "Частота передачі не виходить за межі фільтра трансивера. Якщо не знаєте — лишіть типову").v(app.setting("tx_band", "0"))
                 .opts(new String[]{"0", "1", "2", "3"}, new String[]{"500–2400 Гц (типово)", "300–2700 Гц (широкий фільтр)", "800–2200 Гц (вузький фільтр)", "Своя"}).end(); TxFreq.items(j, app);
-        j.item("s", "p.msg_raw", "Повідомлення в «Ефірі»", "Зрозумілі: «хто викликає кого». Як в ефірі: текст FT8 без змін — спершу кого кличуть, потім хто кличе").v(app.setting("msg_raw", "0")).opts(new String[]{"0", "1"}, new String[]{"Зрозумілі (типово)", "Як в ефірі"}).end();
+        j.item("s", "p.msg_raw", "Повідомлення в «Ефірі»", "Зрозумілі: «хто викликає кого». Як в ефірі: текст FT8 без змін — спершу кого кличуть, потім хто кличе").v(app.setting("msg_raw", "0")).opts(new String[]{"0", "1"}, new String[]{"Зрозумілі (типово)", "Як в ефірі"}).end(); AirView.items(j, app);
         j.item("b", "x.txrx", "Частота TX = RX", "Відповідати на частоті кореспондента. Зазвичай вимкнено: краще передавати на вільному місці").v(q.syncFreq).end();
         // ---- Звук (1.0: Вхід | Вихід · Обробка входу · Підсилення · Розрядність/Частота · Корекція частоти)
         j.sec("sound", "Звук", "Рівень виходу, пристрої");
@@ -238,7 +239,7 @@ final class AppOpts {
         j.item("s", "p.ap_hours", "Час роботи", "Автопілот вимкнеться через цей час").v(app.setting("ap_hours", "0"))
                 .opts(ints(0, 1, 2, 4, 8), new String[]{"Без обмеження", "1 година", "2 години", "4 години", "8 годин"}).end();
         j.item("s", "p.ap_cq_limit", "Зупинитися, якщо ніхто не відповідає", "Якщо на ваші CQ ніхто не відповідає, автопілот зупиниться").v(app.setting("ap_cq_limit", "0"))
-                .opts(ints(0, 5, 10, 20), new String[]{"Не зупинятися (типово)", "Після 5 CQ поспіль", "Після 10 CQ поспіль", "Після 20 CQ поспіль"}).end();
+                .opts(ints(0, 5, 10, 20), new String[]{"Не зупинятися (типово)", "Після 5 CQ поспіль", "Після 10 CQ поспіль", "Після 20 CQ поспіль"}).end(); Guards.apItems(j, app); // 22.11 п.6, п.7: пауза CQ, чекати зайняту ціль
         {
             List<String> v = new ArrayList<String>(), l = new ArrayList<String>();
             boolean known = false;
@@ -287,13 +288,13 @@ final class AppOpts {
         // ---- Журнал
         j.sec("log", "Журнал", "PSK Reporter, ADI, SWL, підсумок");
         j.item("s", "", "Експорт журналу (ADI)", "Увесь журнал одним файлом ADI у «Завантаження/FT8UA» — для QRZ, LoTW, eQSL, Clublog").f("bl", "Зберегти й поділитися").f("href", "api/log.adi").end();
-        j.item("b", "p.psk_spot", "Надсилати на PSK Reporter", "Станції, які ви чуєте, з'являються на карті pskreporter.info. Рекомендовано").v(!"0".equals(app.setting("psk_spot", "1"))).end();
-        j.item("b", "p.adi_backup", "Автокопія журналу (ADI)", "Після кожного QSO весь журнал зберігається у «Завантаження/FT8UA/<позивний>/ft8ua_log.adi» (на ПК — у теці «Завантаження» користувача). Файл лишається й після видалення програми").v(!"0".equals(app.setting("adi_backup", "1"))).end();
+        j.item("b", "p.psk_spot", "Надсилати на PSK Reporter", "Станції, які ви чуєте, з'являються на карті pskreporter.info. Рекомендовано").v(!"0".equals(app.setting("psk_spot", "1"))).end(); UdpLink.opts(app, j); // П34
+        j.item("b", "p.adi_backup", "Автокопія журналу (ADI)", "Після кожного QSO весь журнал зберігається у «Завантаження/FT8UA/<позивний>/ft8ua_log.adi» (на ПК — у теці «Завантаження» користувача). Файл лишається й після видалення програми").v(!"0".equals(app.setting("adi_backup", "1"))).end(); if (!"0".equals(app.setting("adi_backup", "1"))) j.item("b", "p.adi_append", "Дописувати нові QSO", "Нові QSO — у кінець файлу. Перейменували чи перенесли файл — програма почне новий лише з новими QSO. Вимкнено — у файлі завжди весь журнал").v("1".equals(app.setting("adi_append", "0"))).end(); // 0.1.8 (№36)
         j.item("c", "logsum", "Загальний підсумок журналу", "Картинка з підсумком: QSO, країни, діапазони, найдальше QSO").f("bl", "Створити").end();
         j.item("c", "dxcc", "Прогрес DXCC", "Скільки країн зроблено й підтверджено — усього й по діапазонах; список країн без підтвердження").f("bl", "Відкрити").end();
         j.item("imp", "", "Імпорт журналу (ADI)", "Файл ADI з QRZ, LoTW, JTDX, WSJT-X, Log32 тощо. Після імпорту в «Ефірі» видно, з ким ви вже працювали").f("bl", "Вибрати файл").end();
         j.item("c", "impundo", "Скасувати останній імпорт", "Прибирає QSO, додані останнім імпортом ADI. Логбук QRZ.com не змінюється").f("bl", "Скасувати").end();
-        j.item("c", "logclear", "Очистити журнал програми", "Видаляє всі QSO лише в телефоні. Спершу весь журнал зберігається у «Завантаження/FT8UA/ft8ua_log_до_очищення_….adi». Логбук QRZ.com не змінюється").f("bl", "Очистити").end();
+        j.item("c", "logclear", "Очистити журнал програми", "Видаляє всі QSO лише в програмі на цьому пристрої. Спершу весь журнал зберігається у «Завантаження/FT8UA/ft8ua_log_before_clear_….adi». Логбук QRZ.com не змінюється").f("bl", "Очистити").end();
         // ---- QSL-картка (1.0 WebOpts «qsl»)
         Qsl qs = app.qsl;
         j.sec("qsl", "QSL-картка", "Шаблон, ім'я, стиль, лист");
@@ -345,9 +346,9 @@ final class AppOpts {
         }
         j.item("b", "x.remotetx", "Дозволити передачу з інтернету", "Без цього з мережі видно ефір і журнал, але передачу, CQ, виклики й автопілот увімкнути не можна").v(rm.gate.txAllowed()).end();
         // ---- Оформлення
-        j.sec("look", "Оформлення", "Тема, мова");
+        j.sec("look", "Оформлення", "Тема, мова, шрифт, вигляд списків");
         j.item("w", "", "Тема", null).end();
-        j.item("s", "p.lang", "Мова інтерфейсу", null).v("1".equals(app.setting("lang", "0")) ? "1" : "0").opts(new String[]{"0", "1"}, new String[]{"Українська", "English"}).end();
+        j.item("s", "p.lang", "Мова інтерфейсу", null).v("1".equals(app.setting("lang", "0")) ? "1" : "0").opts(new String[]{"0", "1"}, new String[]{"Українська", "English"}).end(); AirView.look(j, app);
         // ---- Оновлення (п. 20): перевірка з сайту UARO; завантаження й встановлення — лише на самому пристрої
         {
             Updater u = app.updater;
@@ -361,7 +362,7 @@ final class AppOpts {
                 if ("ready".equals(u.state)) j.item("c", "updinstall", "Версія " + x.version + " готова", desk ? "Програма перезапуститься з новою версією" : "Відкриється встановлення Android — підтвердіть там").f("bl", desk ? "Перезапустити" : "Встановити").end();
                 else if (!"dl".equals(u.state)) j.item("c", "upddl", "Нова версія " + x.version + (x.date.isEmpty() ? "" : " від " + x.date), n).f("bl", "Завантажити").end();
             }
-            j.item("b", "p.upd_auto", "Перевіряти автоматично", "Раз на 12 годин; лише повідомлення — завантаження й встановлення тільки вашим натисканням").v(!"0".equals(app.setting("upd_auto", "1"))).end();
+            j.item("b", "p.upd_auto", "Перевіряти автоматично", "Під час кожного запуску й далі раз на 12 годин; лише повідомлення — завантаження й встановлення тільки вашим натисканням").v(!"0".equals(app.setting("upd_auto", "1"))).end();
         }
         // ---- Звіт
         if (TestLog.test()) { j.sec("help", "Альфа-версія", "Журнал роботи — автору"); j.item("b", "x.autolog", "Надсилати журнал автору", // 18.11 (автор): замість «Завантажити звіт»
@@ -476,6 +477,7 @@ final class AppOpts {
 
     /** Зміна опції з таблиці: перевірка → збереження → дія. null — ключа в таблиці нема. */
     static String setTable(App app, String k, String v) {
+        if (k.equals("x.udp") || k.equals("x.udpaddr")) return app.udp.set(k, v); // П34
         Opt o = OPTS.get(k);
         if (o == null) return null;
         String x = o.norm(v);
@@ -488,10 +490,10 @@ final class AppOpts {
     }
 
     /** К2: прості налаштування «p.ключ», які можна змінити командою set (екран, мережа, сайт). Решта — лише своїми командами або на пристрої. */
-    static final Set<String> PSET = new HashSet<String>(Arrays.asList("msg_raw", "swr_alarm", "alc_alarm", "in_gain_db", "ap_max_qso", "ap_hours", "ap_cq_limit", "ap_battery",
-            "phone_alerts", "vibrate", "snd_set", "web_beep", "keep_screen", "psk_spot", "adi_backup", "tx_pwr", "my_rig", "my_antenna", "qsl_text", "qsl_call",
+    static final Set<String> PSET = new HashSet<String>(Arrays.asList("msg_raw", "swr_alarm", "alc_alarm", "in_gain_db", "ap_max_qso", "ap_hours", "ap_cq_limit", "ap_cq_pause", "ap_wait", "hunt_new", "ap_battery",
+            "phone_alerts", "vibrate", "snd_set", "web_beep", "keep_screen", "psk_spot", "adi_backup", "adi_append", "tx_pwr", "my_rig", "my_antenna", "qsl_text", "qsl_call",
             "qsl_name", "qsl_surname", "qsl_nick", "qsl_email", "qsl_site", "qsl_title", "qsl_mail_tpl", "qsl_sign", "qsl_text_style", "qsl_table_style",
-            "qsl_table_tall", "lang", "theme", "upd_auto", "idle_off"));
+            "qsl_table_tall", "lang", "theme", "upd_auto", "idle_off", "air_wf", "air_dist", "air_show", "air_kind", "air_cty", "ui_fz", "ui_compact", "col_nk", "col_nb", "col_ng", "col_nc", "col_me", "col_cq", "air_color", "wf_hi"));
 
     /** Зміна опції; null — ключ не цей. */
     static String set(App app, String k, String v) {
@@ -505,6 +507,7 @@ final class AppOpts {
             String key = k.substring(2);
             if (!PSET.contains(key) || v == null || v.length() > 4000) return null; // К2: лише білий список (без remote*, owner_call, inst_id, txdelay…); QRZ — окремо
             app.set(key, "true".equals(v) ? "1" : "false".equals(v) ? "0" : v);
+            if (key.equals("adi_append") && "1".equals(app.setting(key, "0"))) app.logGuard.appendFrom(); // №36: дописувати з наступного QSO
             return App.ok(true, "");
         }
         App.Devices dv = app.pf instanceof App.Devices ? (App.Devices) app.pf : null;
@@ -580,7 +583,8 @@ final class AppOpts {
             String r = dv.reopenRig();
             return App.ok(r == null || r.isEmpty(), r == null || r.isEmpty() ? "Трансивер: " + dv.rigStatus() : r);
         }
-        if (dv != null && (k.equals("w.rig") || k.equals("w.port") || k.equals("w.ptt") || k.equals("w.rts"))) {
+        if (dv != null && (k.equals("w.rig") || k.equals("w.port") || k.equals("w.ptt") || k.equals("w.rts") || k.equals("w.keepmode"))) {
+            String om = k.equals("w.rig") ? Commands.omniMissing(app, dv, v) : null; if (om != null) return App.ok(false, om);
             if (k.equals("w.rig")) { app.set("desk.civ", ""); app.set("desk.baud", ""); } // 1.0: адреса й швидкість — типові для нової моделі
             app.set("desk." + k.substring(2), v); String pre = k.equals("w.rig") ? Commands.rigPreset(app, dv, v) : k.equals("w.port") ? Commands.portPreset(app, v) : ""; // А2: пресет моделі
             String r = dv.reopenRig();

@@ -12,22 +12,19 @@ final class LogApi {
     private LogApi() { }
 
     static String log(App app, String q, String d, String conf, String band, String mode, long id) {
-        String w = " WHERE deleted = 0";
         List<Object> a = new ArrayList<Object>();
+        String w = filt(q, d, conf, band, mode, a);
         if (id > 0) { w += " AND id = ?"; a.add(id); }
-        if (q != null && q.trim().length() > 0) { w += " AND call LIKE ?"; a.add("%" + q.trim().toUpperCase(Locale.ROOT) + "%"); }
-        if (d != null && d.matches("\\d{8}")) { w += " AND qso_date = ?"; a.add(d); }
-        int cf = (int) App.num(conf, 0);
-        if (cf == 1) w += " AND qsl_rcvd = 0 AND lotw_rcvd = 0";
-        if (cf == 2) w += " AND (qsl_rcvd <> 0 OR lotw_rcvd <> 0)";
-        String fb = band == null ? "" : band.trim(), fm = mode == null ? "" : mode.trim().toUpperCase(Locale.ROOT);
-        if (!fb.isEmpty()) { w += " AND band = ?"; a.add(fb); }
-        if (!fm.isEmpty()) { w += " AND upper(mode) = ?"; a.add(fm); }
+        String qu = q == null ? "" : q.trim().toUpperCase(Locale.ROOT);
+        boolean wide = qu.length() >= 3; // П18 (2.12): від 3 знаків — ще й країна (початок слова, укр./англ.) і квадрат (KO50, KO50AB)
         List<Object[]> rows = app.db.query("SELECT id, call, grid, mode, rst_sent, rst_rcvd, qso_date, time_on, band, freq, qsl_rcvd, lotw_rcvd, time_off, my_grid, comment FROM qso" + w
-                + " ORDER BY qso_date DESC, time_on DESC LIMIT 500", a.toArray());
+                + " ORDER BY qso_date DESC, time_on DESC" + (wide ? "" : " LIMIT 500"), a.toArray());
         Json j = new Json().obj().kv("total", app.store.count(false)).key("list").arr();
+        int shown = 0;
         for (Object[] r : rows) {
             String call = App.s(r[1]), grid = App.s(r[2]).toUpperCase(Locale.ROOT), cn = app.cty().country(call, false);
+            if (wide && !found(app, qu, call, grid, cn)) continue;
+            if (++shown > 500) break;
             String obl = cn.endsWith("Україна") ? Cty.oblastOf(call) : null;
             String km = "";
             try {
@@ -43,6 +40,47 @@ final class LogApi {
                     .kv("cn", cn).kv("fl", app.cty().flag(cn)).kv("obl", obl == null ? "" : obl).kv("km", km).kv("cm", TestAir.MARK.equals(cm) ? "ТЕСТ" : cm).end();
         }
         return j.end().end().toString();
+    }
+
+    /** Умова SQL фільтрів «Журналу» (пошук до 2 знаків — лише позивний; від 3 — доопрацьовує {@link #found}). */
+    static String filt(String q, String d, String conf, String band, String mode, List<Object> a) {
+        String w = " WHERE deleted = 0", qu = q == null ? "" : q.trim().toUpperCase(Locale.ROOT);
+        if (!qu.isEmpty() && qu.length() < 3) { w += " AND call LIKE ?"; a.add("%" + qu + "%"); }
+        if (d != null && d.matches("\\d{8}")) { w += " AND qso_date = ?"; a.add(d); }
+        int cf = (int) App.num(conf, 0);
+        if (cf == 1) w += " AND qsl_rcvd = 0 AND lotw_rcvd = 0";
+        if (cf == 2) w += " AND (qsl_rcvd <> 0 OR lotw_rcvd <> 0)";
+        String fb = band == null ? "" : band.trim(), fm = mode == null ? "" : mode.trim().toUpperCase(Locale.ROOT);
+        if (!fb.isEmpty()) { w += " AND band = ?"; a.add(fb); }
+        if (!fm.isEmpty()) { w += " AND upper(mode) = ?"; a.add(fm); }
+        return w;
+    }
+
+    /** П16 (2.12): ADI лише показаного в «Журналі» — ті самі фільтри й пошук, що /api/log, без межі 500. */
+    static void adi(App app, Http.Request r, java.io.OutputStream o) throws java.io.IOException {
+        List<Object> a = new ArrayList<Object>();
+        String q = r.param("q", ""), w = filt(q, r.param("d", ""), r.param("cf", "0"), r.param("b", ""), r.param("m", ""), a), qu = q.trim().toUpperCase(Locale.ROOT);
+        if (qu.length() >= 3) {
+            StringBuilder ids = new StringBuilder();
+            for (Object[] x : app.db.query("SELECT id, call, grid FROM qso" + w, a.toArray())) {
+                String call = App.s(x[1]);
+                if (found(app, qu, call, App.s(x[2]).toUpperCase(Locale.ROOT), app.cty().country(call, false))) ids.append(ids.length() > 0 ? "," : "").append(((Number) x[0]).longValue());
+            }
+            w = ids.length() == 0 ? " WHERE 0" : " WHERE id IN (" + ids + ")";
+            a.clear();
+        }
+        Adif.write(app.db, o, app.qso.myCall, w, a.toArray());
+    }
+
+    /** П18: збіг пошуку журналу — позивний містить, квадрат починається з (від 4 знаків), назва країни (укр. чи англ.) — з початку слова. */
+    static boolean found(App app, String qu, String call, String grid, String cn) {
+        if (call.toUpperCase(Locale.ROOT).contains(qu)) return true;
+        if (qu.matches("[A-R]{2}\\d{2}([A-X]{2})?") && grid.startsWith(qu)) return true;
+        return wordStart(cn, qu) || wordStart(app.cty().country(call, true), qu);
+    }
+    private static boolean wordStart(String name, String qu) {
+        String n = " " + name.toUpperCase(Locale.ROOT).replace('-', ' ').replace('(', ' ');
+        return n.contains(" " + qu);
     }
 
     /** Початок періоду карти, мс; 0 — без обмеження. 10m/1h/3h/12h/24h/7d/30d/y, run — з запуску програми, clr — з «Очистити карту». */
@@ -70,6 +108,15 @@ final class LogApi {
         return f.format(new Date(ms));
     }
 
+    /** Діапазони від довгих хвиль до коротких: 160m, 80m … 2m, 70cm. */
+    static final Comparator<String> BY_WAVE = new Comparator<String>() { public int compare(String x, String y) { int c = Double.compare(wave(y), wave(x)); return c != 0 ? c : x.compareTo(y); } };
+    static double wave(String b) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^([0-9.]+)\\s*(cm|mm|m)$").matcher(b.trim().toLowerCase(Locale.ROOT));
+        if (!m.find()) return -1;
+        double v = Double.parseDouble(m.group(1));
+        return m.group(2).equals("cm") ? v / 100 : m.group(2).equals("mm") ? v / 1000 : v;
+    }
+
     /** Дані карти (1.0 WebApp.qsoMap): моє місце, діапазони, QSO з координатами (локатор або центр країни). */
     static String qsoMap(App app, String band, String day) {
         String since = day != null && day.length() == 8 && day.matches("\\d{8}") ? null : periodSince(day);
@@ -80,18 +127,18 @@ final class LogApi {
         double[] me = Locator.isGrid4(app.qso.myGrid.length() >= 4 ? app.qso.myGrid.substring(0, 4) : "") ? Locator.center(app.qso.myGrid) : null;
         Json j = new Json().obj();
         if (me != null) j.key("me").arr().raw(String.valueOf(me[0])).raw(String.valueOf(me[1])).end();
-        TreeSet<String> bs = new TreeSet<String>();
+        TreeSet<String> bs = new TreeSet<String>(BY_WAVE); // 0.1.8 (№50): «20M» з імпорту = «20m»; порядок — за довжиною хвилі, не за абеткою
         List<Object[]> keep = new ArrayList<Object[]>();
         for (Object[] r : rows) {
             String dt = App.s(r[3]) + Worked.pad6(App.s(r[4]));
             if (since != null && dt.compareTo(since) < 0) continue;
-            if (!App.s(r[2]).isEmpty()) bs.add(App.s(r[2]));
+            if (!App.s(r[2]).isEmpty()) bs.add(App.s(r[2]).toLowerCase(Locale.ROOT));
             keep.add(r);
         }
         j.key("bands").arr(); for (String b : bs) j.val(b); j.end();
         j.key("q").arr();
         for (Object[] r : keep) {
-            if (band != null && !band.isEmpty() && !band.equals(App.s(r[2]))) continue;
+            if (band != null && !band.isEmpty() && !band.equalsIgnoreCase(App.s(r[2]))) continue;
             String call = App.s(r[0]), grid = App.s(r[1]).toUpperCase(Locale.ROOT);
             double[] p = Locator.isGrid4(grid.length() >= 4 ? grid.substring(0, 4) : "") ? Locator.center(grid) : null;
             Cty.Info ci = app.cty().find(call);

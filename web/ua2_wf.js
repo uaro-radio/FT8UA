@@ -52,8 +52,11 @@ function wfOver() {
       !WFR.marks.some(function (m) {
         return m.u === u;
       })
-    )
-      continue; // 1.0 WfHist: цикл з'являється з першою розшифровкою
+    ) {
+      g.fillStyle = 'rgba(255,255,255,0.18)'; // П13 (тестер 30.11): межа кожного циклу — і без розшифровок (тонша, без часу)
+      g.fillRect(0, yb, cw, 1);
+      continue; // 1.0 WfHist: час і мітки — з першою розшифровкою
+    }
     g.fillStyle = 'rgba(255,255,255,0.35)';
     g.fillRect(0, yb, cw, 1);
     var d = new Date(u),
@@ -101,9 +104,22 @@ function wfOver() {
     g.restore();
   }
 }
+var SYSFZ = 1, UFZ = null;
+// П17а (тестер 30.11): «Розмір шрифту» з Опцій на всіх ОС; порожньо — як у системі (Android передає fontScale у ?fz=)
+function fzSet(u) {
+  if (u === UFZ) return;
+  UFZ = u;
+  var f = u ? +u : SYSFZ;
+  if (!(f >= 0.7 && f <= 2)) f = 1;
+  if (f > 1.4) f = 1.4; // №3: системний шрифт Android 1,5–2× ламав рядки «Ефіру» (накладались) — стеля як «Дуже великий» в Опціях
+  window.FZ = f; // написи на водоспаді — разом зі шрифтом
+  document.documentElement.style.setProperty('--fz', f);
+  document.documentElement.classList.toggle('fzb', f > 1.05); // великий шрифт: шкала водоспаду «Ефіру» на вузькому екрані
+}
 try {
   var fz = /[?&]fz=([0-9.]+)/.exec(location.search);
-  if (fz) document.documentElement.style.setProperty('--fz', fz[1]);
+  SYSFZ = fz ? +fz[1] : 1;
+  fzSet('');
 } catch (e) {}
 try {
   var th = localStorage.getItem('ua2_theme');

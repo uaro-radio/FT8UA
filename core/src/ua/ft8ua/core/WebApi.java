@@ -144,7 +144,7 @@ final class WebApi {
                 String st = StateJson.state(app), pl = plat(app, r);
                 return Http.Response.json(st.substring(0, st.lastIndexOf('}')) + ",\"plat\":\"" + pl + "\"" + (pl.equals("web") || pl.equals("remote") ? ",\"web\":true" : "") + "}");
             }
-            if (p.equals("/api/spec")) return Http.Response.json(StateJson.spec(app, (long) App.num(r.param("since", "0"), 0), (int) App.num(r.param("n", "420"), 420), (int) App.num(r.param("w", "0"), 0)));
+            if (p.equals("/api/spec")) return Http.Response.json(StateJson.spec(app, (long) App.num(r.param("since", "0"), 0), (int) App.num(r.param("n", "420"), 420), (int) App.num(r.param("w", r.remote ? "512" : "0"), 0))); // 30.11: через ретранслятор — звичайна ширина рядка (трафік)
             if (p.equals("/api/bands")) return Http.Response.json(StateJson.bands(app));
             if (p.equals("/api/cmd")) return Http.Response.json(Commands.cmd(app, r));
             if (p.equals("/api/log")) return Http.Response.json(LogApi.log(app, r.param("q", ""), r.param("d", ""), r.param("cf", "0"), r.param("b", ""), r.param("m", ""), (long) App.num(r.param("id", "0"), 0)));
@@ -213,8 +213,9 @@ final class WebApi {
             }
             if (p.equals("/api/log.adi") || p.equals("/downAllQsl")) {
                 Http.Response x = Http.Response.bytes("application/octet-stream", new byte[0]);
-                x.stream = new Http.Stream() { public void writeTo(java.io.OutputStream o) throws java.io.IOException { Adif.write(app.db, o, app.qso.myCall); } };
-                x.headers.put("Content-Disposition", "attachment; filename=\"ft8ua_log.adi\"");
+                final boolean part = "1".equals(r.param("f", "")); // П16: лише показане у «Журналі» (фільтри й пошук)
+                x.stream = new Http.Stream() { public void writeTo(java.io.OutputStream o) throws java.io.IOException { if (part) LogApi.adi(app, r, o); else Adif.write(app.db, o, app.qso.myCall); } };
+                x.headers.put("Content-Disposition", "attachment; filename=\"" + Adif.exportName(app.qso.myCall, part ? "_part" : "") + "\""); // П15: дата й час у назві
                 return x;
             }
             return Http.Response.json("{\"error\":\"unknown\"}");

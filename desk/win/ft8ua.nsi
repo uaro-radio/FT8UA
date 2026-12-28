@@ -45,6 +45,10 @@ VIAddVersionKey /LANG=0 "LegalCopyright" "UARO, UT3UTX"
 
 LangString BUSY ${LANG_UKRAINIAN} "FT8UA зараз працює. Закрийте програму й натисніть «Повторити»."
 LangString BUSY ${LANG_ENGLISH} "FT8UA is running. Close it and press Retry."
+LangString OLDDIR ${LANG_UKRAINIAN} "Попередню версію FT8UA встановлено в іншій теці:$\r$\n$0$\r$\n$\r$\nВидалити її? Журнал і налаштування не зачіпаються.$\r$\n«Ні» — лишити обидві (стару тоді видаляють її uninstall.exe)."
+LangString OLDDIR ${LANG_ENGLISH} "A previous FT8UA version is installed in another folder:$\r$\n$0$\r$\n$\r$\nRemove it? Your log and settings are kept.$\r$\n“No” keeps both (remove the old one with its uninstall.exe)."
+LangString OLDFAIL ${LANG_UKRAINIAN} "Попередню версію не видалено (можливо, вона запущена). Закрийте її й видаліть пізніше: $0\uninstall.exe"
+LangString OLDFAIL ${LANG_ENGLISH} "The previous version was not removed (it may be running). Close it and remove it later: $0\uninstall.exe"
 LangString NO64 ${LANG_UKRAINIAN} "Потрібна 64-бітна Windows 10 або новіша."
 LangString NO64 ${LANG_ENGLISH} "64-bit Windows 10 or newer is required."
 LangString WV2 ${LANG_UKRAINIAN} "Встановлення Microsoft Edge WebView2 Runtime (потрібен для вікна FT8UA)…"
@@ -166,6 +170,22 @@ FunctionEnd
 
 Section "FT8UA"
   SetShellVarContext all
+  ; 1.12 (тестер, П25): запис «Програми й компоненти» один — установка в іншу теку прибирала стару зі списку, і її видаляли вручну
+  ; (Program Files, takeown). Тепер: стара установка в іншій теці — запропонувати видалити її uninstall.exe (тихо — лишити).
+  ReadRegStr $0 HKLM "${UKEY}" "InstallLocation"
+  ${If} $0 != ""
+  ${AndIf} $0 != $INSTDIR
+  ${AndIf} ${FileExists} "$0\uninstall.exe"
+    MessageBox MB_YESNO|MB_ICONQUESTION "$(OLDDIR)" /SD IDNO IDNO olddone
+    ExecWait '"$0\uninstall.exe" /S _?=$0' $1
+    ${If} $1 == 0 ; рецензія 1.12: стара версія запущена (BUSY → Abort) — не лишати теку без деінсталятора
+      Delete "$0\uninstall.exe"
+      RMDir "$0"
+    ${Else}
+      MessageBox MB_ICONEXCLAMATION "$(OLDFAIL)" /SD IDOK
+    ${EndIf}
+  olddone:
+  ${EndIf}
   SetOutPath "$INSTDIR"
   ; оновлення поверх: програма має бути закрита (Windows тримає файли)
   ; автооновлення: програма запускає setup.exe /S і виходить — чекаємо до 30 с, поки вона закриється
@@ -201,8 +221,13 @@ Section "FT8UA"
   ; запустився б при оновленні з правами адміністратора. Права — як у Program Files: адміністратори й система — усе, інші — читання.
   StrLen $1 "$PROGRAMFILES64\"
   StrCpy $0 $INSTDIR $1
+  ; 2.12 (тестер, диск H:): на мережевому/знімному диску icacls ламав доступ («Windows не вдається отримати доступ…») —
+  ; права міняємо лише на локальному незнімному диску (GetDriveType = DRIVE_FIXED 3); корінь — перші 3 символи ("H:\").
+  StrCpy $2 $INSTDIR 3
+  System::Call 'kernel32::GetDriveType(t r2) i .r3'
   ${If} $0 != "$PROGRAMFILES64\"
-    nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX /T /C /Q'
+  ${AndIf} $3 == 3
+    nsExec::Exec '"$SYSDIR\icacls.exe" "$INSTDIR" /inheritance:r /grant:r *S-1-5-32-544:(OI)(CI)F *S-1-5-18:(OI)(CI)F *S-1-5-32-545:(OI)(CI)RX *S-1-5-11:(OI)(CI)RX /T /C /Q'
     Pop $0
   ${EndIf}
   Call WebView2

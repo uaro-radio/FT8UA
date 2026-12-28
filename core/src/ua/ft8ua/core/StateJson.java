@@ -15,7 +15,7 @@ final class StateJson {
         app.worked.refresh(false);
         Json j = new Json().obj();
         try { app.lamp.json(j); } catch (Throwable e) { Report.ev("lamp: " + e); }
-        j.kv("pole", "1".equals(app.setting("theme", "0"))); // тема програми (Шек / Поле) — одна для телефона, ПК, вебу й сайту
+        j.kv("pole", "1".equals(app.setting("theme", "0"))); AirView.state(j, app); // тема програми (Шек / Поле) — одна для телефона, ПК, вебу й сайту
         try {
             String[] bw = new String[1];
             int bq = BandInfo.cond(Bands.meters(app.qso.band), bw);
@@ -50,13 +50,15 @@ final class StateJson {
         String tcn = "", tfl = "";
         try { if (target.length() >= 3 && !"CQ".equals(target)) { tcn = app.cty().country(target, false); tfl = tcn.length() > 0 ? app.cty().flag(tcn) : ""; } } catch (Throwable e) { Report.err("стан: країна цілі", e); }
         if (app.qso.contest) j.kv("ct", app.contest.status());
-        j.kv("target", target).kv("tries", tries).kv("tc", tcn).kv("tf", tfl).kv("seq", app.qso.mySeq()).kv("txmsg", app.station.transmitting() ? app.station.txText() : "");
+        j.kv("target", target).kv("tries", tries).kv("tc", tcn).kv("tf", tfl).kv("seq", app.qso.mySeq()).kv("pend", app.qso.pendCall).kv("txmsg", app.station.transmitting() ? app.station.txText() : "");
         j.key("fn").arr();
         if (app.qso.haveTarget() || "CQ".equals(app.qso.target())) {
             for (int o : new int[]{6, 1, 2, 3, 4, 5}) {
                 if (!app.qso.haveTarget() && o != 6) continue;
-                String fm = app.qso.myCall.trim().isEmpty() ? App.NEED_CALL : app.qso.textFor(o); // 22.11: тестери бачили «CQ  KN69» без позивного й тиснули CQ
-                j.obj().kv("o", o).kv("m", fm).kv("done", app.qso.order() > o && o != 6 && app.qso.order() != 6).kv("cur", app.qso.order() == o).end();
+                boolean need = app.qso.myCall.trim().isEmpty(); // 22.11: тестери бачили «CQ  KN69» без позивного й тиснули CQ
+                j.obj().kv("o", o).kv("m", need ? App.NEED_CALL : app.qso.textFor(o)).kv("done", app.qso.order() > o && o != 6 && app.qso.order() != 6).kv("cur", app.qso.order() == o);
+                if (need) j.kv("hint", true); // 1.12: ознака підказки для екрана (дрібний шрифт), не за текстом — однаково для всіх мов
+                j.end();
             }
         }
         j.end();
@@ -102,6 +104,9 @@ final class StateJson {
         String dist = "";
         if (!app.qso.isMe(m.from) && g.length() >= 4 && Locator.isGrid(app.qso.myGrid)) dist = Math.round(Locator.distanceKm(app.qso.myGrid, g)) + " км";
         j.kv("dist", dist);
+        if (!app.qso.isMe(m.from) && g.length() >= 4) j.kv("gr", g); // 2.12 (№15): локатор станції — з повідомлення або раніше почутий
+        if (!app.qso.isMe(m.from) && app.worked.newGrid(g, Bands.meters(m.band))) j.kv("ng", true); // П26: новий квадрат на діапазоні
+        if (!dist.isEmpty()) j.kv("az", Locator.azimuth(app.qso.myGrid, g)); // 30.11: азимут (короткий шлях); довгий — +180° на екрані
         j.end();
     }
 

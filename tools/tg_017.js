@@ -3,10 +3,13 @@ const pw = require('playwright'), fs = require('fs'), path = require('path');
 const R = path.resolve(__dirname, '..'), OUT = path.join(R, 'docs/vypusky/tg/0.1.7.png');
 const logo = fs.readFileSync(path.join(R, 'assets/logo/ft8ua_znachok.svg'), 'utf8').replace(/<svg /, '<svg class="logo" ');
 const C = [
-  ['CAT', '#5BA4F0', ['Hamlib rigctld — і на телефоні (через мережу)', 'OmniRig (Windows)', '«Тест CAT» сам підбирає швидкість', 'Icom: адреса CI-V з відповіді', 'Новий: ICOM IC-821']],
-  ['Для SDR', '#F2C12E', ['Своя смуга TX: 100–3000 Гц', 'Прийом від 100 Гц', 'Звук: трансивер окремо від HDMI', 'Модель сама ставить CAT і порт']],
-  ['Однаково всюди', '#4CC38A', ['ПК: USB-GPS — час і локатор', 'ПК: сповіщення, коли кличуть', 'Ноутбук: стоп АВТО при низькому заряді', 'Телефон: звуки програми, тема системи', 'Cabrillo — файлом на всіх']],
-  ['QSO і установка', '#E58BB5', ['«Після QSO»: далі CQ або стоп', 'Рівно N викликів, видно «k/N»', 'Фільтр: кілька країн підряд', 'Windows: вибір теки', 'macOS: показує нову версію']],
+  ['#4CC38A', 'Однакові можливості на телефоні й комп’ютері'],
+  ['#5BA4F0', 'Програма сама підбирає швидкість зв’язку з трансивером'],
+  ['#F2C12E', 'Попередження, якщо телефон слухає мікрофон, а не трансивер'],
+  ['#5BA4F0', 'Комп’ютер сповіщає, коли вас кличуть'],
+  ['#F2C12E', 'Для SDR: ширша смуга прийому й передачі'],
+  ['#E58BB5', 'Фільтр країн: кілька країн за раз'],
+  ['#4CC38A', 'Нова модель: ICOM IC-821'],
 ];
 const html = `<!doctype html><html lang=uk><meta charset=utf-8><style>
 *{box-sizing:border-box;margin:0}
@@ -14,7 +17,7 @@ body{width:1080px;height:1350px;background:#0F1114;color:#ECEEF1;font-family:'Ub
 .brand{display:flex;align-items:center;gap:18px}.logo{width:72px;height:72px}.brand b{font-size:40px}
 .tag{margin-left:auto;padding:6px 16px;border:2px solid #F2C12E;border-radius:999px;color:#F2C12E;font-size:22px;font-weight:700}
 h1{margin-top:20px;font-size:76px;line-height:1;font-weight:800}.sub{margin-top:10px;font-size:28px;color:#A6AEB8}
-.g{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:22px 0 18px}
+.g{flex:1;display:flex;flex-direction:column;justify-content:center;gap:22px;margin:30px 0 26px}.r{display:flex;align-items:center;gap:22px;background:#171C22;border:2px solid #232B34;border-radius:22px;padding:22px 28px;font-size:33px;line-height:1.25}.d{flex:none;width:18px;height:18px;border-radius:6px}
 .c{background:#171C22;border:2px solid #232B34;border-radius:24px;padding:18px 26px}
 .t{font-size:31px;font-weight:800;margin-bottom:6px}
 li{list-style:none;font-size:23px;line-height:1.22;padding-left:26px;position:relative;margin-top:10px}ul{padding:0}
@@ -23,9 +26,7 @@ li:before{content:'';position:absolute;left:0;top:10px;width:12px;height:12px;bo
 .m{background:#1B1F26;border-color:#8B96A5;margin-top:16px;font-size:23px}.f{margin-top:20px;display:flex;justify-content:space-between;font-size:28px}.f b{color:#F2C12E}
 </style><div class=brand>${logo}<b>FT8UA</b><span class=tag>Альфа</span></div>
 <h1>0.1.7</h1><div class=sub>29 листопада 2026 · що нового</div>
-<div class=g>${C.map(c => `<div class=c style="--c:${c[1]}"><div class=t style="color:${c[1]}">${c[0]}</div><ul>${c[2].map(x => `<li>${x}</li>`).join('')}</ul></div>`).join('')}</div>
-<div class=w style="border-color:#F48FB1;background:#2A1A22"><b style="color:#F48FB1">Підтримати розробку:</b> Опції → «Підтримати розробку FT8UA» — банка monobank. Дякуємо!</div>
-<div class="w m"><b>macOS — тестова збірка.</b> Apple Silicon і Intel, окремі файли. Без підпису Apple: перший запуск — Системні параметри → Конфіденційність і безпека → «Все одно відкрити». Нову версію програма покаже, .dmg ставиться вручну.</div>
-<div class=f><span>Android · Windows · Linux · macOS (тест)<br><small style="font-size:21px;color:#A6AEB8">Відкритий код: github.com/uaro-radio/FT8UA</small></span><b>ft8ua.uaro.org.ua</b></div></html>`;
+<div class=g>${C.map(c => `<div class=r><span class=d style="background:${c[0]}"></span><span>${c[1]}</span></div>`).join('')}</div>
+<div class=f><span>Оновлення: Опції → Оновлення<br><small style="font-size:21px;color:#A6AEB8">Відкритий код: github.com/uaro-radio/FT8UA</small></span><b>ft8ua.uaro.org.ua</b></div></html>`;
 (async () => { const b = await pw.chromium.launch(), p = await b.newPage({ viewport: { width: 1080, height: 1350 } }); await p.setContent(html);
   console.log(await p.evaluate(() => document.documentElement.scrollHeight)); await p.screenshot({ path: OUT }); await b.close(); console.log(OUT); })();

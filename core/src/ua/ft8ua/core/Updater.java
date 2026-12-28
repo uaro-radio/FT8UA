@@ -44,6 +44,8 @@ final class Updater {
     volatile File file;
     volatile int pct;
     private volatile boolean busy, autoStarted;
+    /** Версія, про яку вже сповістили в цьому запуску (30.11: щоразу після запуску — знову). */
+    private volatile String noted = "";
 
     Updater(App app) { this.app = app; }
 
@@ -153,7 +155,6 @@ final class Updater {
             file = null;
             state = "avail";
             msg = "Доступна нова версія " + x.version;
-            if (!x.version.equals(app.setting("upd_noted", ""))) { app.set("upd_noted", x.version); app.note(msg + " — Опції → Оновлення"); }
             return msg;
         } catch (Throwable e) {
             state = "err";
@@ -251,7 +252,7 @@ final class Updater {
         busy = true;
         Bg.start(new Runnable() {
             public void run() {
-                try { String m = chk ? check() : download(); if (!chk || !"avail".equals(state)) app.note(m.startsWith("!") ? m.substring(1) : m); }
+                try { String m = chk ? check() : download(); if (chk && "avail".equals(state) && info != null) noted = info.version; app.note(m.startsWith("!") ? m.substring(1) : m); } // П20: кнопка «Перевірити» — результат щоразу
                 catch (Throwable e) { Report.err("оновлення: " + (chk ? "перевірка" : "завантаження"), e); }
                 finally { busy = false; }
             }
@@ -264,16 +265,27 @@ final class Updater {
         autoStarted = true;
         Bg.start(new Runnable() {
             public void run() {
-                try { Thread.sleep(90000); } catch (InterruptedException e) { return; }
+                try { Thread.sleep(20000); } catch (InterruptedException e) { return; } // 30.11: перевірка під час кожного запуску (мережа встигає піднятись)
+                boolean first = true;
                 while (true) {
                     try {
                         long last = (long) App.num(app.setting("upd_checked", "0"), 0);
-                        if (!"0".equals(app.setting("upd_auto", "1")) && System.currentTimeMillis() - last > PERIOD && !busy) check();
+                        if (!"0".equals(app.setting("upd_auto", "1")) && (first || System.currentTimeMillis() - last > PERIOD) && !busy) { autoCheck(); first = false; }
                     } catch (Throwable e) { Report.err("оновлення: автоперевірка", e); }
                     try { Thread.sleep(3600 * 1000L); } catch (InterruptedException e) { return; }
                 }
             }
         }, "ft8ua-update-auto");
+    }
+
+    /** Тиха перевірка: повідомлення лише про нову версію й лише раз за запуск. */
+    void autoCheck() {
+        busy = true;
+        try {
+            check();
+            Info x = info;
+            if ("avail".equals(state) && x != null && !x.version.equals(noted)) { noted = x.version; app.note(msg + " — Опції → Оновлення"); }
+        } finally { busy = false; }
     }
 
     /** Рядок стану для Опцій. */

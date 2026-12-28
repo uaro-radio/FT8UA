@@ -7,4 +7,5 @@ FT8UA @VER@ для Ubuntu / Linux (x86-64)
 
 Java ставити не треба — вона всередині (runtime/).
 Екран також відкривається в браузері: http://127.0.0.1:7051
-Ярлик у меню:   sed "s#@DIR@#$PWD/FT8UA#" FT8UA/FT8UA.desktop > ~/.local/share/applications/FT8UA.desktop
+Ярлик у меню:   sed "s#@DIR@#$PWD/FT8UA#" FT8UA/ft8ua.desktop > ~/.local/share/applications/ft8ua.desktop
+Значок у темі (за бажання): cp FT8UA/ft8ua.png ~/.local/share/icons/hicolor/256x256/apps/ft8ua.png

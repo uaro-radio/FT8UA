@@ -142,6 +142,33 @@ public class AutopilotTest {
         e = at(2, true);
         cyc(e, "SP9XX DL1AA -05", "UT3UTX DL1AA -10");
         check("ціль відповідає і нам (кілька потоків) — веде QSO з нами", "DL1AA".equals(e.target()) && e.order() == 3, e.target() + " " + e.order());
+        System.out.println("22.11 п.7: «Чекати станцію, зайняту іншим»");
+        e = at(1, true); e.waitBusy = true;
+        cyc(e, "SP9XX DL1AA JO50", "CQ OK1ZZ JO70");
+        check("ціль зайнята — не відпускає, мовчить", "DL1AA".equals(e.target()) && e.order() == 1 && e.nextTx() == null, e.target() + " " + e.order());
+        cyc(e, "SP9XX DL1AA RR73");
+        String tx = e.nextTx();
+        check("ціль закінчила (RR73 іншому) — кличе знову", "DL1AA".equals(e.target()) && tx != null && tx.startsWith("DL1AA UT3UTX"), e.target() + " " + tx);
+        e = at(1, true); e.waitBusy = true;
+        cyc(e, "SP9XX DL1AA JO50");
+        cyc(e, "CQ OK1ZZ JO70");
+        check("ціль просто не розшифровано — не «звільнилась», чекаємо далі", e.nextTx() == null, e.target() + " " + e.order());
+        e.autopilot = false;
+        check("АВТО вимкнено — ручний виклик тієї ж станції йде в ефір (рецензія 1.12)", e.nextTx() != null, "");
+        e = at(1, true); e.waitBusy = true;
+        cyc(e, "SP9XX DL1AA JO50", "UT3UTX SP5AA KO02");
+        check("під час очікування хтось кличе мене — відповідаємо", "SP5AA".equals(e.target()) && e.nextTx() != null, e.target() + " " + e.order());
+        e = at(1, true); e.waitBusy = true;
+        for (int k = 0; k < 7; k++) cyc(e, "SP9XX DL1AA -05", "CQ OK1ZZ JO70");
+        check("чекає не довше 3 хв — далі інша станція", "OK1ZZ".equals(e.target()), e.target() + " " + e.order());
+        System.out.println("22.11 п.6: пауза CQ");
+        e = eng(true); e.cqPauseUntil = clock + 60000;
+        check("пауза — CQ не передається", e.nextTx() == null, "");
+        e.autopilot = false;
+        check("пауза діє лише з автопілотом — ручний CQ іде", String.valueOf(e.nextTx()).startsWith("CQ"), "");
+        e.autopilot = true;
+        e.cqPauseUntil = 0;
+        check("після паузи — знову CQ", String.valueOf(e.nextTx()).startsWith("CQ"), "");
         e = at(2, false);
         cyc(e, "SP9XX DL1AA -05", "CQ OK1ZZ JO70");
         check("без автопілота (вибрав оператор) — ціль лишається", "DL1AA".equals(e.target()), e.target() + " " + e.order());
@@ -196,6 +223,43 @@ public class AutopilotTest {
             g.toCq(); clock += 12 * 60000L;
             cyc(g, "CQ DL1AA JO50");
             check("через 32 хв — кличемо знову", "DL1AA".equals(g.target()), g.target());
+        }
+        System.out.println("№43: рапорт — з останнього почутого повідомлення цілі");
+        {
+            QsoEngine r = eng(true);
+            cyc(r, "CQ DL1AA JO50@-5");
+            cyc(r, "UT3UTX DL1AA -10@-18");
+            String t = r.nextTx();
+            check("CQ −5, відповідь −18 → R-18", t != null && t.endsWith("R-18"), t);
+            QsoEngine c = eng(true);
+            cyc(c, "UT3UTX DL1AA JO50@-3");
+            cyc(c, "UT3UTX DL1AA JO50@-15");
+            String t2 = c.nextTx();
+            check("кличе нас двічі (−3, потім −15) → рапорт −15", t2 != null && t2.endsWith("-15"), t2);
+        }
+        System.out.println("№42: позивний не розібрано (<...>) — не кличемо");
+        {
+            QsoEngine u = eng(true);
+            cyc(u, "UT3UTX <...> -12");
+            check("нас кличе <...> — автопілот не відповідає", "CQ".equals(u.target()), u.target());
+            QsoEngine m = eng(false);
+            m.callStation(new Rx("UT3UTX <...> -12", -10, 0.1f, 1200, 1, m.band, false));
+            check("клік по <...> — ціль не змінено", "CQ".equals(m.target()), m.target());
+        }
+        System.out.println("№44: двоє відповіли на CQ — другого після QSO");
+        {
+            QsoEngine d = eng(true);
+            cyc(d, "UT3UTX DL1AA JO50@-5", "UT3UTX SP2BB JO93@-12");
+            check("перший — гучніший DL1AA", "DL1AA".equals(d.target()), d.target());
+            cyc(d, "UT3UTX DL1AA R-08");
+            cyc(d, "UT3UTX DL1AA 73");
+            check("після QSO — SP2BB з черги, рапорт −12", "SP2BB".equals(d.target()) && d.order() == 2, d.target() + " " + d.order());
+            QsoEngine o = eng(true);
+            cyc(o, "UT3UTX DL1AA JO50@-5", "UT3UTX SP2BB JO93@-12");
+            clock += 4 * 60000L;
+            cyc(o, "UT3UTX DL1AA R-08");
+            cyc(o, "UT3UTX DL1AA 73");
+            check("черга старша за 3 хв — SP2BB не кличемо", !"SP2BB".equals(o.target()), o.target());
         }
         hunt();
         System.out.println(fails == 0 ? "АВТОПІЛОТ: УСІ " + n + " ПЕРЕВІРОК ЗЕЛЕНІ" : "АВТОПІЛОТ: ПРОВАЛЕНО " + fails + " з " + n);

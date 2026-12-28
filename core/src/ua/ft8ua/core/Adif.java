@@ -10,6 +10,13 @@ import java.nio.charset.StandardCharsets;
 public final class Adif {
     private Adif() { }
 
+    /** П15 (тестер 30.11): назва експорту з позивним, датою й часом — кожне збереження окремим файлом, видно, коли зроблено: ft8ua_log_UT3UTX_20261201_1430.adi. */
+    public static String exportName(String call, String tag) {
+        String c = call == null ? "" : call.trim().toUpperCase(java.util.Locale.ROOT).replace('/', '_');
+        java.text.SimpleDateFormat f = new java.text.SimpleDateFormat("yyyyMMdd_HHmm", java.util.Locale.ROOT);
+        return "ft8ua_log" + (c.matches("[A-Z0-9_-]{1,20}") ? "_" + c : "") + tag + "_" + f.format(new java.util.Date()) + ".adi";
+    }
+
     static void f(StringBuilder b, String tag, Object v) {
         if (v == null) return;
         String s = String.valueOf(v).trim();

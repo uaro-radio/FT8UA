@@ -630,7 +630,7 @@ function utc(ms) {
   return d.toISOString().substr(11, 8);
 }
 function row(m) {
-  var cls = 'm' + (m.me ? ' me' : m.cq ? ' cq' : '');
+  var cls = 'm' + (m.me ? ' me' : m.cq ? ' cq' : '') + (S.acol ? rowCol(m) : '');
   var db =
     m.snr >= -10
       ? 'color:var(--ac);font-weight:700'
@@ -641,14 +641,17 @@ function row(m) {
     tc = (m.me ? ' hi' : m.own ? ' b own' : m.mine ? ' b' : '') + (m.cq && (m.tagA == 'вже є' || m.tagA == 'ПОВТОР') && !m.mine ? ' wkd' : ''); // 1.0: CQ станції, з якою вже є QSO на цьому діапазоні, — закреслено
   var a = m.ac ? (m.af ? h(m.af) + ' ' : '') + h(m.ac) + (m.ao ? ' <span class="ob">· ' + h(m.ao) + '</span>' : '') : '';
   var b = m.bc ? (m.bf ? h(m.bf) + ' ' : '') + h(m.bc) + (m.bo ? ' <span class="ob">· ' + h(m.bo) + '</span>' : '') : '';
-  var tg = m.tagA
+  var tg = m.tagA && !(S.acol && m.tagA != 'ПОВТОР') // 30.11 (автор): рядки кольорові — позначки (зірочки) не потрібні; «ПОВТОР» змагань лишається
     ? '  <span class="tg' +
       (m.tagA == 'вже є' ? ' dup' : m.tagA == 'ПОВТОР' ? ' cdup' : m.tagA == 'сьогодні ще ні' ? ' tgdim' : m.tagA == 'нова країна' ? ' tgnew' : '') +
       '" title="' + h(T(m.tagA)) + '">' +
       h(m.tagA) +
       '</span>'
     : '';
+  if (m.ng && !S.acol) tg += '<span class="tg tgsq" title="' + h(T('новий квадрат')) + '">' + h(T('новий квадрат')) + '</span>'; // П26 (тестер 1.12)
   var ct = a && b ? (S.raw ? b + '  ·  ' + a + tg : a + tg + '  →  ' + b) : (a || b) + tg; // 22.11: «як в ефірі» — країни в порядку тексту (кого, хто)
+  if (S.acty === false) ct = tg; // 30.11 (US2YW): «Країни в рядку» вимкнено — лише позначки нового
+  if (m.gr && !/\b[A-R]{2}[0-9]{2}\b/.test(m.txt || '')) ct += '<span class="ob gr" title="' + h(T('Локатор станції')) + '"> · ' + h(m.gr) + '</span>'; // №15 (тестер 2.12): квадрат станції, якщо його немає в самому тексті
   if (m.hm) ct += '<span class="hm" title="' + h(T(m.hm)) + '">● ' + h(m.hm) + '</span>'; // ПК: лише «●», текст — підказкою
   var lt = m.ms ? new Date(m.ms).toTimeString().substr(0, 8) : '';
   var hz = String(Math.round(m.hz));
@@ -682,10 +685,93 @@ function row(m) {
     lt +
     '</small></span><span class="ct">' +
     ct +
-    '</span><span class="ds">' +
-    (m.dist && m.dist != '0 км' ? h(m.dist) : '') +
-    '</span></div></div>'
+    '</span>' +
+    airDist(m) +
+    '</div></div>'
   );
+}
+// 30.11 (PapaKosta, US2YW): у рядку відстань, азимут або обидва (Опції); торкнутися / навести — короткий (SP) і довгий (LP) шлях
+function airDist(m) {
+  var km = parseInt(m.dist, 10) || 0,
+    az = m.az == null || m.az < 0 ? -1 : +m.az;
+  if (!km) return '<span class="ds"></span>';
+  var a = az >= 0 ? az + '°' : '',
+    d = km + ' ' + T('км'),
+    v = S.ad == 1 ? a || d : S.ad == 2 && a ? d + ' · ' + a : d,
+    lp = az >= 0 ? 'SP: ' + d + ' · ' + a + '\nLP: ' + Math.max(0, 40030 - km) + ' ' + T('км') + ' · ' + ((az + 180) % 360) + '°' : '';
+  return '<span class="ds' + (lp ? ' sl' : '') + '" title="' + h(lp) + '">' + h(v) + '</span>';
+}
+// 30.11 (US2YW; автор): колір рядка за статусом — кличуть вас, нова країна, нова на діапазоні, новий позивний
+function rowCol(m) {
+  if (m.me) return ' c-me';
+  if (m.own || m.mine) return '';
+  var t = m.tagA || '';
+  var c = t == 'нова країна' ? ' c-nk' : t == 'нова на діапазоні' ? ' c-nb' : m.ng ? ' c-ng' : !m.wk && m.from && m.from.length >= 3 && t != 'ПОВТОР' ? ' c-nc' : '';
+  return c + (m.cq ? ' c-cq' + (c ? '' : ' c-cq0') : ''); // П16а (тестер 30.11): CQ помітні — жирний текст, без іншого статусу — жовта смуга
+}
+// 30.11 (US2YW): «Показувати в Ефірі» — лише нове; хто кличе вас і ваші передачі — завжди
+function airShow(a) {
+  var k = +S.ash || 0,
+    d = +S.akd || 0; // 0.1.8 (№38, тестер): лише CQ (1) або CQ і RR73/73 — хто кличе чи щойно закінчив (2)
+  if ((!k && !d) || !a) return a;
+  return a.filter(function (m) {
+    if (m.me || m.own || m.mine) return true;
+    if (d && !m.cq && !(d == 2 && /(^| )(RR73|RRR|73)$/.test(m.txt || ''))) return false;
+    if (!k) return true;
+    var t = m.tagA || '';
+    if (k == 1) return t == 'нова країна';
+    if (k == 2) return t == 'нова країна' || t == 'нова на діапазоні';
+    if (k == 3) return !m.wk && t != 'ПОВТОР';
+    if (k == 5) return t == 'нова країна' || t == 'нова на діапазоні' || !!m.ng; // П26: нові квадрати (і нові країни)
+    return t != 'вже є' && t != 'ПОВТОР';
+  });
+}
+function airHead() {
+  var t = S.ad == 1 ? 'Азимут' : S.ad == 2 ? 'Відст. · азимут' : 'Відстань';
+  document.body.classList.toggle('ad2', S.ad == 2); // ПК: ширша колонка для «2154 км · 296°»
+  document.querySelectorAll('[data-h="ds"]').forEach(function (e) {
+    if (e._t !== t) {
+      e._t = t;
+      e.textContent = T(t);
+    }
+  });
+}
+// 30.11: водоспад у «Ефірі» — під спільним верхом (ПК) або під верхом «Ефіру» (телефон)
+function wfaPlace() {
+  var b = $('wfaB');
+  if (!b) return;
+  var t = WIDE && UNI ? UNI : $('s-air').querySelector('.top');
+  if (t && b.parentNode !== t) t.appendChild(b);
+  b.hidden = !S.wfa;
+  $('airLg').hidden = !S.acol;
+  if (typeof fzSet == 'function') fzSet(S.ufz || '');
+  if ((S.ucol || '') !== window._ucol) { // П16б: свої кольори статусів → змінні CSS (смуга й тло рядка, легенда)
+    window._ucol = S.ucol || '';
+    var ds = document.documentElement.style,
+      cu = {};
+    window._ucol.split(';').forEach(function (p) {
+      var kv = p.split('=');
+      if (kv.length == 2) cu[kv[0]] = kv[1];
+    });
+    ['nk', 'nb', 'ng', 'nc', 'me', 'cq'].forEach(function (k) {
+      var v = cu[k];
+      if (!v) {
+        ds.removeProperty('--c' + k);
+        ds.removeProperty('--c' + k + 'b');
+      } else if (v == '-') {
+        ds.setProperty('--c' + k, 'transparent');
+        ds.setProperty('--c' + k + 'b', 'transparent');
+      } else {
+        var n = parseInt(v, 16);
+        ds.setProperty('--c' + k, '#' + v);
+        ds.setProperty('--c' + k + 'b', 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',.28)');
+      }
+    });
+  }
+  if (document.body.classList.contains('compact') !== !!S.ucp) { // П18 + П24: «Вигляд списків» — таблиця
+    document.body.classList.toggle('compact', !!S.ucp);
+    if (cur == 'log') logLoad();
+  }
 }
 // 1.0 BandSep: між повідомленнями різних частот — лінія з написом «40 м · 7,074 FT8» над першим повідомленням нової частоти
 function bandSep(m) {
@@ -710,6 +796,7 @@ function list(id, a) {
     html += row(a[i]);
     var nx = a[i + 1];
     if (nx && a[i].bh && nx.bh && a[i].bh !== nx.bh) html += bandSep(a[i]);
+    else if (id == 'listA' && nx && a[i].ms && nx.ms && Math.abs(a[i].ms - nx.ms) >= 5000) html += '<div class="csep"></div>'; // П12 (тестер 30.11): межа циклу 15/7,5 с
   }
   if (e._h !== html) {
     var at = e.scrollTop;
@@ -748,7 +835,7 @@ document.addEventListener(
   function (ev) {
     var r = ev.target.closest('.m');
     SWT = Date.now();
-    if (!r || !r.closest('#listA,#listC') || ev.touches.length !== 1) {
+    if (!r || !r.closest('#listA,#listC') || ev.touches.length !== 1 || ev.target.closest('.ds.sl')) {
       SW = null;
       return;
     }
@@ -805,6 +892,8 @@ document.addEventListener('contextmenu', function (ev) {
   copyText(r.dataset.c, 'Скопійовано: ' + r.dataset.c);
 });
 document.addEventListener('click', function (ev) {
+  var lp = ev.target.closest && ev.target.closest('.ds.sl');
+  if (lp && lp.closest('#listA,#listC')) return toast(lp.title.replace('\n', '     '));
   if (Date.now() - SWT < 900) return;
   var r = ev.target.closest('.m');
   if (r && r.closest('#listA,#listC')) cmd('call', '&k=' + encodeURIComponent(r.dataset.k));
@@ -848,8 +937,8 @@ function render() {
     ew +
     '<span class="nw">UTC ' + // 19.11 (автор): «UTC … · передача в циклі N» не рветься посеред фрази — переходить на рядок цілим
     utc(S.utc) +
-    '  ·  передача в циклі ' +
-    S.seq +
+    '  ·  передача: слот ' + // 0.1.8 (№59): та сама назва, що в Опціях («Слот передачі» 1/2), а не «цикл 0/1»
+    (+S.seq + 1) +
     '</span>' +
     (WIDE ? '  ·  ' + tail : '') +
     '<br>' +
@@ -857,7 +946,7 @@ function render() {
     (S.dl ? '  ·  ' + h(S.dl) : '');
   // веб-версія (локальна мережа чи сайт): як 1.0 — смужка «Встановлено» без вікна; трансивер може бути далеко, програма не наполягає
   document.body.classList.toggle('voxw', !!(S.web && S.vox));
-  if (S.web && S.vox) $('voxwT').innerHTML = '<b>VOX</b> · трансивер на <span>' + h(S.vox.t.replace(/\s+·\s+USB$/, '')) + '</span>?';
+  if (S.web && S.vox) $('voxwT').innerHTML = '<b>VOX</b> · виставте <span>' + h(S.vox.t.replace(/\s+·\s+USB$/, '')) + '</span> на трансивері. <u>Що це?</u>';
   if (S.vox && S.vox.seq !== voxSeen) {
     var first = voxSeen < 0 && S.vox.seq == 0;
     voxSeen = S.vox.seq;
@@ -869,18 +958,19 @@ function render() {
     crashSeen = S.crashAsk;
     $('dCrash').classList.add('on');
   }
-  ['cycA', 'cycC'].forEach(function (id) {
-    $(id).classList.toggle('tx', !!S.tx);
-  });
+  cycDraw(); // колір і фаза смужки циклу — cycDraw (ua2_live.js): за слотом, а не за поточним PTT
   $('cntA').textContent = S.msgs && S.msgs.length ? 'У циклі ' + (S.ndec || 0) + ' · усього ' + S.msgs.length : 'Текст';
   if (cur == 'log' && S.qs !== window._lqs) {
     window._lqs = S.qs;
     logLoad();
   }
-  if (vis('air')) list('listA', S.msgs);
+  airHead();
+  wfaPlace();
+  if (vis('air')) list('listA', airShow(S.msgs));
   if (vis('call')) list('listC', S.mycall);
   var txl = S.tx ? 'ПЕРЕДАЧА' : S.act ? 'НАСТУПНА ПЕРЕДАЧА' : 'ПЕРЕДАЧУ ВИМКНЕНО',
     txc = S.target && S.target != 'CQ' && S.tc ? '<span class="txc">' + h(S.tf || '') + ' ' + h(S.tc) + '</span>' : '';
+  if (S.pend) txc += '<span class="txc" title="' + h(T('Виклик з карти: почнеться, коли станцію буде чути')) + '">' + h(T('чекаю')) + ' ' + h(S.pend) + '</span>'; // П30
   if (S.ct) txc += '<span class="ctb">' + ic('flag') + ' ' + h(S.ct) + '</span>';
   /* змагання: «UKR · № 0013 · 12 QSO» */ if ($('txs')._v !== txl + txc) {
     $('txs')._v = txl + txc;
@@ -889,11 +979,19 @@ function render() {
   var tw = $('txw'), tt = S.target && S.target != 'CQ' ? S.target : 'загальний виклик';
   tw.textContent = tt + ' · ' + S.txhz + ' Гц';
   if (tw.scrollWidth > tw.clientWidth + 1 && !(S.target && S.target != 'CQ')) tw.textContent = 'CQ · ' + S.txhz + ' Гц'; // великий шрифт: коротко, без обрізання
+  var why = S.vox ? 'Передачу вимкнено, поки не підтверджено трансивер. Торкніться — що зробити.' : !S.my ? 'Передачу вимкнено: не вказано позивний. Опції → Станція.' : '';
+  if ($('txwhy')._v !== why) {
+    $('txwhy')._v = why;
+    $('txwhy').textContent = why;
+    $('txwhy').style.display = why ? 'block' : 'none';
+  }
   var f = S.fn || [],
     c = f.filter(function (x) {
       return x.cur;
     })[0];
-  $('txm').textContent = c ? c.m : f[0] ? f[0].m : '—';
+  var fc = c || f[0];
+  $('txm').textContent = fc ? fc.m : '—';
+  $('txm').parentNode.classList.toggle('hint', !!(fc && fc.hint)); // підказка «вкажіть позивний» — дрібно, у два рядки; ознака від ядра (fn[].hint), не за текстом
   var names = { 6: 'Виклик', 1: 'Локатор', 2: 'Рапорт', 3: 'R+рапорт', 4: 'RR73', 5: '73' },
     o = [6, 1, 2, 3, 4, 5];
   $('steps').innerHTML = o
@@ -914,7 +1012,8 @@ function render() {
   $('spU').textContent = 'UTC ' + utc(S.utc);
   $('spD').textContent = 'Декодування: ' + (S.decMs != null ? S.decMs + ' мс' : '—');
   $('spF').textContent =
-    (S.bandHz / 1e6).toFixed(S.bandHz % 1000 ? 4 : 3).replace('.', ',') + ' МГц (' + (S.band || '').split(' ')[0].replace('m', ' м') + ')';
+    (S.bandHz / 1e6).toFixed(S.bandHz % 1000 ? 4 : 3).replace('.', ',') + ' МГц (' + (S.band || '').split(' ')[0].replace('m', ' м') + ')' +
+    (S.txhz != null ? '  ·  TX ' + S.txhz + ' Гц' : ''); // 0.1.8 (№54, тестер): частота TX цифрою
 }
 
 /* F1: швидкі клавіші (ПК, веб) як у WSJT-X: Esc — стоп передачі (і автопілота; відкрите вікно — спершу закрити), F1–F6 — крок передачі

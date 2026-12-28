@@ -7,3 +7,4 @@ Path=@DIR@
 Icon=@DIR@/ft8ua.png
 Terminal=false
 Categories=HamRadio;Network;
+StartupWMClass=ft8ua

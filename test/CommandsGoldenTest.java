@@ -42,7 +42,7 @@ public class CommandsGoldenTest {
             "s tx&v=1", "s call&k=x", "s tune&v=1", "s tune&v=0", "s tx&v=0",
             "s vox&b=7074000", "n vox&b=14074000", "r vox&b=7074000",
             "s tx", "s tx", "s tx&v=1", "s tx&v=0", "s cq", "s cq", "s stop", "s rx", "s rx",
-            "s call&k=nosuch", "s auto", "s auto", "s auto&v=1", "s auto&v=0", "s fn&o=3", "s fn",
+            "s call&k=nosuch", "s callwait&call=x", "s callwait&call=UT0TST", "s auto", "s auto", "s auto&v=1", "s auto&v=0", "s fn&o=3", "s fn",
             "s slot", "s slot", "s txhz&hz=50", "s txhz&hz=1234", "s txhz&hz=3001", "s txhz",
             "s band&i=-1", "s band&i=0", "s band&i=3", "s band&i=9999", "s clear", "s clearmine",
             "s vol&v=50", "s vol&v=200", "s vol&v=-3", "s vol",
